@@ -1,22 +1,42 @@
-// main.ts — M2 app shell: bundled score rendered by OSMD, a playhead advanced by
-// the scheduler at tempo (auto + manual step), with the M1 mic readout folded in
-// as a PASSIVE live display. Pitch does not gate the playhead yet — matcher →
-// gating wiring is M3. This file is the only place the framework-agnostic core
-// (renderer / scheduler / audioEngine / pitchDetector / matcher) is glued to DOM.
+// main.ts — M3 app shell: bundled score rendered by OSMD, a playhead the mic now
+// GATES. The matcher's per-frame verdict feeds the gatingController, which holds
+// or rewinds the scheduler's playhead so the player can't advance past a note
+// they haven't played. This file is the only place the framework-agnostic core
+// (renderer / scheduler / audioEngine / pitchDetector / matcher / gating) is
+// glued to the DOM.
 
-import { Renderer } from "./core/renderer";
+import { Renderer, NOTE_DEFAULT_COLOR } from "./core/renderer";
 import { Scheduler } from "./core/scheduler";
 import { AudioEngine } from "./core/audioEngine";
 import { detectPitch } from "./core/pitchDetector";
 import { Matcher } from "./core/matcher";
-import { hzToMidiCents, midiToName, Score, ScoreNote } from "./core/noteModel";
+import {
+  GatingController,
+  GatingMode,
+  NoteState,
+} from "./core/gatingController";
+import {
+  hzToMidiCents,
+  measureStartIndex,
+  midiToName,
+  Score,
+  ScoreNote,
+} from "./core/noteModel";
 
 // --- Tunables --------------------------------------------------------------
 const SCORE_URL = "/scores/c-major-scale.musicxml";
 const FRAME_SIZE = 2048; // ~43 ms @ 48 kHz
-const MIN_HOLD_MS = 120; // sustain needed before "hit" shows (display only in M2)
+const MIN_HOLD_MS = 120; // sustain a correct pitch this long before it's a "hit"
+const MIN_MISS_MS = 90; // sustain a wrong pitch this long before gating reacts
 const CLARITY_GATE = 0.6; // reject low-confidence YIN estimates (noise/silence)
 const SIGNAL_TIMEOUT_MS = 250; // clear "detected" display when frames go quiet
+
+// Per-note feedback colours (F-7): current = neutral, hit = green, miss = red.
+const STATE_COLOR: Record<NoteState, string> = {
+  current: NOTE_DEFAULT_COLOR,
+  hit: "#3fb950",
+  miss: "#f0533f",
+};
 
 // --- DOM ------------------------------------------------------------------
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -33,6 +53,7 @@ const els = {
   bb: $<HTMLInputElement>("bb"),
   tol: $<HTMLInputElement>("tol"),
   tolVal: $<HTMLElement>("tolVal"),
+  granularity: $<HTMLSelectElement>("granularity"),
   status: $<HTMLElement>("status"),
   detNote: $<HTMLElement>("detNote"),
   detDetail: $<HTMLElement>("detDetail"),
@@ -53,11 +74,20 @@ const engine = new AudioEngine();
 
 let score: Score | null = null;
 let scheduler: Scheduler | null = null;
+let gating: GatingController | null = null;
 let lastFrameAt = 0;
 
 function currentNote(): ScoreNote | null {
   if (!score || !scheduler) return null;
   return score.notes[scheduler.index] ?? null;
+}
+
+/** The gating mode selected in the radio group. */
+function selectedMode(): GatingMode {
+  const checked = document.querySelector<HTMLInputElement>(
+    'input[name="gate"]:checked',
+  );
+  return (checked?.value as GatingMode) ?? "off";
 }
 
 // --- Playhead / expected display ------------------------------------------
@@ -127,6 +157,9 @@ function onFrame(frame: Float32Array, sampleRate: number): void {
     holding: "… in tune",
     hit: "✓ matches playhead",
   }[result.status];
+
+  // Drive the playhead: hit advances, miss holds/rewinds (no-op when mode "off").
+  gating?.feed(result, lastFrameAt);
 }
 
 function idleSweep(): void {
@@ -145,15 +178,28 @@ function setPlayLabel(): void {
   els.play.textContent = scheduler?.isPlaying ? "⏸ Pause" : "▶ Play";
 }
 
-els.play.addEventListener("click", () => {
+els.play.addEventListener("click", async () => {
   if (!scheduler) return;
-  if (scheduler.isPlaying) scheduler.pause();
-  else scheduler.play();
+  if (scheduler.isPlaying) {
+    scheduler.pause();
+    setPlayLabel();
+    return;
+  }
+  // Gating needs the mic: Play is a user gesture, so we can start it here
+  // (mobile-safe audio init). If it fails, don't strand the player on a parked
+  // playhead — report and bail.
+  if (selectedMode() !== "off" && !engine.running) {
+    const ok = await startMic();
+    if (!ok) return;
+  }
+  scheduler.play();
   setPlayLabel();
 });
 
 els.stop.addEventListener("click", () => {
-  scheduler?.stop();
+  scheduler?.stop(); // seeks to 0 (fires onStep)
+  gating?.reset();
+  renderer.clearColors();
   setPlayLabel();
 });
 
@@ -179,30 +225,60 @@ els.bb.addEventListener("change", () => {
   updateExpected();
 });
 
-els.mic.addEventListener("click", async () => {
-  if (engine.running) {
-    await engine.stop();
-    els.mic.textContent = "Start mic";
-    els.mic.classList.remove("stop");
-    els.status.textContent = "Mic stopped. Device released.";
-    return;
-  }
+// Gating mode selector. Switching mode re-arms the playhead and clears prior
+// colouring so the next attempt starts clean.
+document.querySelectorAll<HTMLInputElement>('input[name="gate"]').forEach((r) =>
+  r.addEventListener("change", () => {
+    const mode = selectedMode();
+    gating?.setMode(mode);
+    scheduler?.setGated(mode !== "off");
+    matcher.reset();
+    renderer.clearColors();
+    els.granularity.disabled = mode !== "rewind";
+    setModeStatus(mode);
+  }),
+);
 
+/** Acquire the mic + start framing. Returns true on success. */
+async function startMic(): Promise<boolean> {
+  if (engine.running) return true;
   els.mic.disabled = true;
   els.status.textContent = "Requesting microphone…";
   try {
     await engine.start({ frameSize: FRAME_SIZE, onFrame });
     els.mic.textContent = "Stop mic";
     els.mic.classList.add("stop");
-    els.status.textContent = `Listening @ ${engine.sampleRate} Hz. Detection is passive — it does not move the playhead.`;
+    setModeStatus(selectedMode());
+    return true;
   } catch (err) {
     els.status.textContent = `Could not start audio: ${
       err instanceof Error ? err.message : String(err)
     }`;
+    return false;
   } finally {
     els.mic.disabled = false;
   }
+}
+
+async function stopMic(): Promise<void> {
+  await engine.stop();
+  els.mic.textContent = "Start mic";
+  els.mic.classList.remove("stop");
+  els.status.textContent = "Mic stopped. Device released.";
+}
+
+els.mic.addEventListener("click", () => {
+  void (engine.running ? stopMic() : startMic());
 });
+
+function setModeStatus(mode: GatingMode): void {
+  els.status.textContent =
+    mode === "off"
+      ? `Listening @ ${engine.sampleRate} Hz. Gating off — the playhead free-runs at tempo.`
+      : `Listening @ ${engine.sampleRate} Hz. ${
+          mode === "hold" ? "Hold" : "Rewind"
+        } gating on — play each note to advance.`;
+}
 
 // --- Boot -----------------------------------------------------------------
 async function boot(): Promise<void> {
@@ -223,6 +299,28 @@ async function boot(): Promise<void> {
         els.status.textContent = "Reached the end. Press Play to replay from the top.";
       },
     });
+
+    // Gating: feeds on matcher verdicts, drives the scheduler's playhead.
+    const notes = score.notes;
+    gating = new GatingController(
+      currentNote,
+      (i) => measureStartIndex(notes, i),
+      {
+        advance: () => scheduler?.gateAdvance(),
+        rewindTo: (target) => {
+          // Clear colouring on the stretch we're replaying, then jump back.
+          const from = scheduler?.index ?? target;
+          for (let i = target; i <= from; i += 1) {
+            renderer.colorNote(i, NOTE_DEFAULT_COLOR);
+          }
+          scheduler?.gateRewindTo(target);
+        },
+        onState: (index, state) => renderer.colorNote(index, STATE_COLOR[state]),
+      },
+      { mode: selectedMode(), minMissMs: MIN_MISS_MS },
+    );
+    scheduler.setGated(selectedMode() !== "off");
+    els.granularity.disabled = selectedMode() !== "rewind";
 
     renderer.goTo(0);
     updatePlayhead();

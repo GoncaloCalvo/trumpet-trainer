@@ -76,3 +76,16 @@ export interface Score {
   title: string;
   notes: ScoreNote[];
 }
+
+/**
+ * Index of the first note in the same measure as `index` — the rewind target for
+ * measure-granularity gating (MDD §6.6). Returns `index` itself if it already
+ * starts the bar (or is out of range).
+ */
+export function measureStartIndex(notes: ScoreNote[], index: number): number {
+  const measure = notes[index]?.measure;
+  if (measure === undefined) return index;
+  let i = index;
+  while (i > 0 && notes[i - 1].measure === measure) i -= 1;
+  return i;
+}

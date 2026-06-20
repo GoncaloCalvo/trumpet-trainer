@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Trumpet Trainer — M2 Render + Playhead</title>
+    <title>Trumpet Trainer — M3 Gating</title>
     <style>
       :root {
         --bg: #11151c;
@@ -92,11 +92,13 @@
   </head>
   <body>
     <main>
-      <h1>Trumpet Trainer — M2 Render + Playhead</h1>
+      <h1>Trumpet Trainer — M3 Gating</h1>
       <p class="sub">
-        OSMD renders a bundled score; a playhead advances at tempo (auto or manual
-        step). The mic readout below is passive — pitch does not gate the playhead
-        yet (that is M3).
+        OSMD renders a bundled score; the mic now <b>gates</b> the playhead. With
+        gating on, the playhead parks on each note until you play it
+        (<span style="color:var(--hit)">green</span>) and a wrong note holds or
+        rewinds (<span style="color:var(--miss)">red</span>). Press <b>Play</b> —
+        it starts the mic for you.
       </p>
 
       <div class="panel">
@@ -121,7 +123,39 @@
       </div>
 
       <div class="panel">
-        <h2>Microphone (passive readout)</h2>
+        <h2>Gating</h2>
+        <div class="row">
+          <span class="toggle">
+            <input type="radio" name="gate" id="gateOff" value="off" />
+            <label for="gateOff">Off (play-along)</label>
+          </span>
+          <span class="toggle">
+            <input type="radio" name="gate" id="gateHold" value="hold" checked />
+            <label for="gateHold">Hold</label>
+          </span>
+          <span class="toggle">
+            <input type="radio" name="gate" id="gateRewind" value="rewind" />
+            <label for="gateRewind">Rewind</label>
+          </span>
+          <span class="spacer"></span>
+          <span>
+            <label for="granularity">Rewind to</label><br />
+            <select id="granularity">
+              <option value="measure" selected>Bar start</option>
+              <option value="phrase" disabled>Phrase (needs marks)</option>
+            </select>
+          </span>
+        </div>
+        <p class="hint" style="margin:10px 0 0">
+          <b>Hold</b>: playhead waits on each note until you play it in tune,
+          sustained. <b>Rewind</b>: a sustained wrong note sends you back to the
+          start of the bar. <b>Off</b>: playhead just advances at tempo. Gating
+          needs the mic, so <b>Play</b> starts it.
+        </p>
+      </div>
+
+      <div class="panel">
+        <h2>Microphone (live — gates the playhead)</h2>
         <div class="row">
           <button id="mic">Start mic</button>
           <span class="toggle">
@@ -134,8 +168,8 @@
           </span>
         </div>
         <p id="status" class="status">
-          Optional. Click <b>Start mic</b> to see live detection against the
-          playhead note. Must be served over <code>http://localhost</code>
+          <b>Play</b> starts the mic automatically, or click <b>Start mic</b> to
+          arm it first. Must be served over <code>http://localhost</code>
           (<code>npm run dev</code>) — not a <code>file://</code> URL.
         </p>
 
@@ -156,9 +190,11 @@
       </div>
 
       <p class="hint">
-        Auto-play advances the playhead by note duration at the chosen tempo;
-        <b>Next note</b> steps manually. With Bb ON (default) the expected
-        <i>sounding</i> pitch is a major second below the written note.
+        With gating on, the playhead is self-paced — it advances when you play the
+        note, not on the tempo clock (tempo still paces rests). <b>Next note</b>
+        steps manually; <b>Stop</b> returns to the top and clears colouring. With
+        Bb ON (default) the expected <i>sounding</i> pitch is a major second below
+        the written note.
       </p>
     </main>
 

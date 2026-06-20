@@ -3,11 +3,16 @@
 // Score model (the single source of truth for matching), then exposes simple
 // cursor controls so the scheduler can drive the playhead index-by-index.
 //
-// M2 scope: render + moving playhead + follow-scroll. Per-note green/red colour
-// states are an M3 (gating) concern and are intentionally not wired here yet.
+// M3 adds per-note colour feedback (F-7): the extraction pass keeps each step's
+// source Note so colorNote(index, hex) can recolour it in place via OSMD's
+// GraphicalNote.setColor — no re-render (SVG backend only). Index-aligned with
+// the Score model, so the gatingController colours notes by playhead index.
 
-import { OpenSheetMusicDisplay } from "opensheetmusicdisplay";
+import { Note, OpenSheetMusicDisplay } from "opensheetmusicdisplay";
 import { hzToMidiCents, midiToName, Score, ScoreNote } from "./noteModel";
+
+/** Default engraving colour (black) — used to clear hit/miss colouring. */
+export const NOTE_DEFAULT_COLOR = "#000000";
 
 // OSMD NoteEnum encodes the fundamental as its semitone offset within the octave.
 const FUND_TO_STEP: Record<number, string> = {
@@ -16,6 +21,8 @@ const FUND_TO_STEP: Record<number, string> = {
 
 export class Renderer {
   private osmd: OpenSheetMusicDisplay;
+  /** Source Note per playhead index (null for rests); used for colouring. */
+  private sourceNotes: (Note | null)[] = [];
 
   constructor(container: HTMLElement) {
     this.osmd = new OpenSheetMusicDisplay(container, {
@@ -47,6 +54,7 @@ export class Renderer {
     cursor.reset();
     const iter = cursor.iterator;
     const notes: ScoreNote[] = [];
+    this.sourceNotes = [];
     let index = 0;
     let startBeat = 0;
 
@@ -59,11 +67,13 @@ export class Renderer {
       if (chosen) {
         const durationBeats = chosen.Length.RealValue * 4; // whole-note frac → quarters
         if (chosen.isRest() || !chosen.Pitch) {
+          this.sourceNotes.push(null); // rests are never coloured
           notes.push({
             index, midi: NaN, step: "", alter: 0, octave: 0, name: "rest",
             startBeat, durationBeats, measure, isRest: true,
           });
         } else {
+          this.sourceNotes.push(chosen);
           const { midi } = hzToMidiCents(chosen.Pitch.Frequency);
           notes.push({
             index,
@@ -94,6 +104,32 @@ export class Renderer {
     cursor.reset();
     for (let i = 0; i < index; i += 1) cursor.next();
     cursor.show();
+  }
+
+  /**
+   * Recolour the notehead/stem at a playhead index (in place, no re-render).
+   * No-op for rests or out-of-range indices. Best-effort: colouring must never
+   * crash the render (NFR-4), so a failed lookup is swallowed.
+   */
+  colorNote(index: number, hex: string): void {
+    const note = this.sourceNotes[index];
+    if (!note) return;
+    try {
+      this.osmd.EngravingRules.GNote(note).setColor(hex, {
+        applyToNoteheads: true,
+        applyToStem: true,
+        applyToBeams: true,
+      });
+    } catch {
+      /* graphical note not laid out yet / unsupported — skip silently */
+    }
+  }
+
+  /** Reset every note to the default engraving colour (clears hit/miss state). */
+  clearColors(): void {
+    for (let i = 0; i < this.sourceNotes.length; i += 1) {
+      this.colorNote(i, NOTE_DEFAULT_COLOR);
+    }
   }
 
   showCursor(): void {
