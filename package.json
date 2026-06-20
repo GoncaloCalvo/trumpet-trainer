@@ -1,0 +1,17 @@
+{
+  "name": "trumpet-trainer",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Browser sheet-music practice app gated on correct pitch. M1: pitch core.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5",
+    "vite": "^5.2.11"
+  }
+}

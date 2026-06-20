@@ -1,0 +1,6 @@
+node_modules
+dist
+
+# Local workflow / agent files — not part of the portfolio codebase
+CLAUDE.md
+SESSION_STATE.md

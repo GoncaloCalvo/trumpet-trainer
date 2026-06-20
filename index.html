@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Trumpet Trainer — M1 Pitch Core</title>
+    <style>
+      :root {
+        --bg: #11151c;
+        --panel: #1b212b;
+        --ink: #e6edf3;
+        --muted: #8b97a7;
+        --accent: #4ea1ff;
+        --hit: #3fb950;
+        --miss: #f0533f;
+        --hold: #d6a000;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+        line-height: 1.4;
+      }
+      main { max-width: 760px; margin: 0 auto; padding: 24px 20px 64px; }
+      h1 { font-size: 1.25rem; margin: 0 0 4px; }
+      .sub { color: var(--muted); margin: 0 0 20px; font-size: 0.9rem; }
+      .panel {
+        background: var(--panel);
+        border: 1px solid #2a313d;
+        border-radius: 12px;
+        padding: 18px 20px;
+        margin-bottom: 16px;
+      }
+      .row { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+      button {
+        font: inherit;
+        font-weight: 600;
+        color: #fff;
+        background: var(--accent);
+        border: 0;
+        border-radius: 8px;
+        padding: 10px 20px;
+        cursor: pointer;
+      }
+      button.stop { background: var(--miss); }
+      button:disabled { opacity: 0.5; cursor: default; }
+      label { font-size: 0.85rem; color: var(--muted); }
+      input[type="range"] { width: 160px; vertical-align: middle; }
+      .toggle { display: inline-flex; align-items: center; gap: 6px; }
+
+      .big {
+        display: flex; gap: 20px; flex-wrap: wrap;
+        justify-content: space-between; align-items: stretch;
+      }
+      .card { flex: 1 1 220px; text-align: center; padding: 8px 0; }
+      .card .cap { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+      .note { font-size: 3rem; font-weight: 700; line-height: 1.1; }
+      .detail { color: var(--muted); font-size: 0.9rem; min-height: 1.2em; }
+
+      .verdict {
+        text-align: center; font-size: 1.1rem; font-weight: 700;
+        padding: 10px; border-radius: 8px; background: #232a35; min-height: 1.2em;
+      }
+      .verdict.idle { color: var(--muted); }
+      .verdict.miss { color: var(--miss); }
+      .verdict.holding { color: var(--hold); }
+      .verdict.hit { color: var(--hit); }
+
+      .bar { height: 8px; border-radius: 4px; background: #2a313d; overflow: hidden; margin-top: 8px; }
+      .bar > i { display: block; height: 100%; width: 0; background: var(--hold); transition: width 60ms linear; }
+
+      .seq { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+      .seq span {
+        font-size: 0.8rem; padding: 3px 8px; border-radius: 6px;
+        background: #232a35; color: var(--muted);
+      }
+      .seq span.done { background: #1d3326; color: var(--hit); }
+      .seq span.current { background: var(--accent); color: #fff; }
+
+      .status { color: var(--muted); font-size: 0.85rem; min-height: 1.2em; }
+      .meter { height: 6px; border-radius: 3px; background: #2a313d; overflow: hidden; }
+      .meter > i { display: block; height: 100%; width: 0; background: var(--accent); }
+      .hint { color: var(--muted); font-size: 0.8rem; }
+      code { background: #232a35; padding: 1px 5px; border-radius: 4px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Trumpet Trainer — M1 Pitch Core</h1>
+      <p class="sub">
+        Mic capture (AudioWorklet) + YIN pitch detection, validated against a
+        hardcoded note sequence. No notation, no backend.
+      </p>
+
+      <div class="panel">
+        <div class="row">
+          <button id="toggle">Start</button>
+          <span class="toggle">
+            <input type="checkbox" id="bb" checked />
+            <label for="bb">Bb transpose (sounding = written − 2)</label>
+          </span>
+          <span>
+            <label for="tol">Tolerance: <b id="tolVal">35</b>¢</label><br />
+            <input type="range" id="tol" min="5" max="100" step="1" value="35" />
+          </span>
+        </div>
+        <p id="status" class="status">
+          Click <b>Start</b> and allow microphone access. Must be served over
+          <code>http://localhost</code> (run <code>npm run dev</code>) — not a
+          <code>file://</code> URL.
+        </p>
+      </div>
+
+      <div class="panel big">
+        <div class="card">
+          <div class="cap">Detected</div>
+          <div class="note" id="detNote">—</div>
+          <div class="detail" id="detDetail">no signal</div>
+          <div class="meter" style="margin-top:8px"><i id="clarity"></i></div>
+        </div>
+        <div class="card">
+          <div class="cap">Expected (sounding)</div>
+          <div class="note" id="expNote">—</div>
+          <div class="detail" id="expDetail">written —</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div id="verdict" class="verdict idle">—</div>
+        <div class="bar"><i id="hold"></i></div>
+        <div class="seq" id="seq" style="margin-top:14px"></div>
+      </div>
+
+      <p class="hint">
+        With Bb ON (default) you play/sing the <i>sounding</i> pitch shown above.
+        Hold the correct note ~120&nbsp;ms to register a hit; the target then
+        auto-advances and loops.
+      </p>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
