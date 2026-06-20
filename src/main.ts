@@ -1,28 +1,35 @@
-// main.ts — M1 standalone validation page.
-//
-// Wires the framework-agnostic core (audioEngine → pitchDetector → matcher)
-// to a tiny DOM UI: detected pitch vs. an auto-advancing expected-note sequence,
-// with a live cents-tolerance slider and Bb-transpose toggle.
-//
-// Detection runs on the MAIN THREAD for M1 by design (validate first, optimise
-// later). Each captured frame triggers one detectPitch() call here; that is the
-// documented shortcut to revisit if main-thread cost becomes a problem.
+// main.ts — M2 app shell: bundled score rendered by OSMD, a playhead advanced by
+// the scheduler at tempo (auto + manual step), with the M1 mic readout folded in
+// as a PASSIVE live display. Pitch does not gate the playhead yet — matcher →
+// gating wiring is M3. This file is the only place the framework-agnostic core
+// (renderer / scheduler / audioEngine / pitchDetector / matcher) is glued to DOM.
 
+import { Renderer } from "./core/renderer";
+import { Scheduler } from "./core/scheduler";
 import { AudioEngine } from "./core/audioEngine";
 import { detectPitch } from "./core/pitchDetector";
 import { Matcher } from "./core/matcher";
-import { EXPECTED_SEQUENCE, hzToMidiCents, midiToName } from "./core/noteModel";
+import { hzToMidiCents, midiToName, Score, ScoreNote } from "./core/noteModel";
 
 // --- Tunables --------------------------------------------------------------
+const SCORE_URL = "/scores/c-major-scale.musicxml";
 const FRAME_SIZE = 2048; // ~43 ms @ 48 kHz
-const MIN_HOLD_MS = 120; // sustain needed for a hit (debounce)
+const MIN_HOLD_MS = 120; // sustain needed before "hit" shows (display only in M2)
 const CLARITY_GATE = 0.6; // reject low-confidence YIN estimates (noise/silence)
-const SIGNAL_TIMEOUT_MS = 250; // clear "detected" display if frames go quiet
+const SIGNAL_TIMEOUT_MS = 250; // clear "detected" display when frames go quiet
 
 // --- DOM ------------------------------------------------------------------
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const els = {
-  toggle: $<HTMLButtonElement>("toggle"),
+  score: $<HTMLDivElement>("score"),
+  play: $<HTMLButtonElement>("play"),
+  stop: $<HTMLButtonElement>("stop"),
+  next: $<HTMLButtonElement>("next"),
+  tempo: $<HTMLInputElement>("tempo"),
+  tempoVal: $<HTMLElement>("tempoVal"),
+  cur: $<HTMLElement>("cur"),
+  curDetail: $<HTMLElement>("curDetail"),
+  mic: $<HTMLButtonElement>("mic"),
   bb: $<HTMLInputElement>("bb"),
   tol: $<HTMLInputElement>("tol"),
   tolVal: $<HTMLElement>("tolVal"),
@@ -33,35 +40,49 @@ const els = {
   expNote: $<HTMLElement>("expNote"),
   expDetail: $<HTMLElement>("expDetail"),
   verdict: $<HTMLElement>("verdict"),
-  hold: $<HTMLElement>("hold"),
-  seq: $<HTMLElement>("seq"),
 };
 
 // --- State ----------------------------------------------------------------
+const renderer = new Renderer(els.score);
 const matcher = new Matcher({
   toleranceCents: Number(els.tol.value),
   bbTranspose: els.bb.checked,
   minHoldMs: MIN_HOLD_MS,
 });
 const engine = new AudioEngine();
-let seqIndex = 0;
+
+let score: Score | null = null;
+let scheduler: Scheduler | null = null;
 let lastFrameAt = 0;
 
-// --- Sequence ribbon ------------------------------------------------------
-function renderSeq(): void {
-  els.seq.innerHTML = "";
-  EXPECTED_SEQUENCE.forEach((n, i) => {
-    const span = document.createElement("span");
-    const sounding = matcher.expectedSoundingMidi(n);
-    span.textContent = midiToName(sounding);
-    if (i < seqIndex) span.className = "done";
-    else if (i === seqIndex) span.className = "current";
-    els.seq.appendChild(span);
-  });
+function currentNote(): ScoreNote | null {
+  if (!score || !scheduler) return null;
+  return score.notes[scheduler.index] ?? null;
+}
+
+// --- Playhead / expected display ------------------------------------------
+function updatePlayhead(): void {
+  const n = currentNote();
+  if (!n) {
+    els.cur.textContent = "—";
+    els.curDetail.textContent = "";
+  } else if (n.isRest) {
+    els.cur.textContent = "rest";
+    els.curDetail.textContent = `· measure ${n.measure + 1}`;
+  } else {
+    els.cur.textContent = n.name;
+    els.curDetail.textContent = `· measure ${n.measure + 1} · ${n.durationBeats} beat(s)`;
+  }
+  updateExpected();
 }
 
 function updateExpected(): void {
-  const n = EXPECTED_SEQUENCE[seqIndex];
+  const n = currentNote();
+  if (!n || n.isRest) {
+    els.expNote.textContent = "—";
+    els.expDetail.textContent = n?.isRest ? "rest" : "written —";
+    return;
+  }
   const sounding = matcher.expectedSoundingMidi(n);
   els.expNote.textContent = midiToName(sounding);
   els.expDetail.textContent = `written ${n.name}${
@@ -69,14 +90,7 @@ function updateExpected(): void {
   }`;
 }
 
-function advance(): void {
-  seqIndex = (seqIndex + 1) % EXPECTED_SEQUENCE.length;
-  matcher.reset();
-  updateExpected();
-  renderSeq();
-}
-
-// --- Detection per frame --------------------------------------------------
+// --- Mic detection per frame (passive — never advances the playhead) -------
 function onFrame(frame: Float32Array, sampleRate: number): void {
   lastFrameAt = performance.now();
   const { frequency, clarity } = detectPitch(frame, sampleRate);
@@ -98,28 +112,23 @@ function onFrame(frame: Float32Array, sampleRate: number): void {
     els.clarity.style.width = "0";
   }
 
-  const result = matcher.update(
-    detectedMidi,
-    detectedCents,
-    EXPECTED_SEQUENCE[seqIndex],
-    lastFrameAt,
-  );
+  const n = currentNote();
+  if (!n || n.isRest) {
+    els.verdict.className = "verdict idle";
+    els.verdict.textContent = n?.isRest ? "rest — nothing to match" : "—";
+    return;
+  }
 
+  const result = matcher.update(detectedMidi, detectedCents, n, lastFrameAt);
   els.verdict.className = `verdict ${result.status}`;
   els.verdict.textContent = {
     idle: "—",
     miss: "✗ wrong note",
-    holding: "… hold it",
-    hit: "✓ hit!",
+    holding: "… in tune",
+    hit: "✓ matches playhead",
   }[result.status];
-
-  const holdPct = Math.min(1, result.heldMs / MIN_HOLD_MS);
-  els.hold.style.width = `${Math.round(holdPct * 100)}%`;
-
-  if (result.status === "hit") advance();
 }
 
-// Clear the detected readout when the mic goes quiet between frames.
 function idleSweep(): void {
   if (engine.running && performance.now() - lastFrameAt > SIGNAL_TIMEOUT_MS) {
     els.detNote.textContent = "—";
@@ -127,12 +136,38 @@ function idleSweep(): void {
     els.clarity.style.width = "0";
     els.verdict.className = "verdict idle";
     els.verdict.textContent = "—";
-    els.hold.style.width = "0";
   }
   requestAnimationFrame(idleSweep);
 }
 
-// --- Controls -------------------------------------------------------------
+// --- Transport controls ---------------------------------------------------
+function setPlayLabel(): void {
+  els.play.textContent = scheduler?.isPlaying ? "⏸ Pause" : "▶ Play";
+}
+
+els.play.addEventListener("click", () => {
+  if (!scheduler) return;
+  if (scheduler.isPlaying) scheduler.pause();
+  else scheduler.play();
+  setPlayLabel();
+});
+
+els.stop.addEventListener("click", () => {
+  scheduler?.stop();
+  setPlayLabel();
+});
+
+els.next.addEventListener("click", () => {
+  scheduler?.step();
+  setPlayLabel(); // step() pauses auto-play
+});
+
+els.tempo.addEventListener("input", () => {
+  els.tempoVal.textContent = els.tempo.value;
+  scheduler?.setBpm(Number(els.tempo.value));
+});
+
+// --- Mic controls ---------------------------------------------------------
 els.tol.addEventListener("input", () => {
   matcher.config.toleranceCents = Number(els.tol.value);
   els.tolVal.textContent = els.tol.value;
@@ -142,35 +177,61 @@ els.bb.addEventListener("change", () => {
   matcher.config.bbTranspose = els.bb.checked;
   matcher.reset();
   updateExpected();
-  renderSeq();
 });
 
-els.toggle.addEventListener("click", async () => {
+els.mic.addEventListener("click", async () => {
   if (engine.running) {
     await engine.stop();
-    els.toggle.textContent = "Start";
-    els.toggle.classList.remove("stop");
-    els.status.textContent = "Stopped. Mic released.";
+    els.mic.textContent = "Start mic";
+    els.mic.classList.remove("stop");
+    els.status.textContent = "Mic stopped. Device released.";
     return;
   }
 
-  els.toggle.disabled = true;
+  els.mic.disabled = true;
   els.status.textContent = "Requesting microphone…";
   try {
     await engine.start({ frameSize: FRAME_SIZE, onFrame });
-    els.toggle.textContent = "Stop";
-    els.toggle.classList.add("stop");
-    els.status.textContent = `Listening @ ${engine.sampleRate} Hz. Play the sounding pitch shown as “Expected”.`;
+    els.mic.textContent = "Stop mic";
+    els.mic.classList.add("stop");
+    els.status.textContent = `Listening @ ${engine.sampleRate} Hz. Detection is passive — it does not move the playhead.`;
   } catch (err) {
     els.status.textContent = `Could not start audio: ${
       err instanceof Error ? err.message : String(err)
     }`;
   } finally {
-    els.toggle.disabled = false;
+    els.mic.disabled = false;
   }
 });
 
 // --- Boot -----------------------------------------------------------------
-updateExpected();
-renderSeq();
+async function boot(): Promise<void> {
+  try {
+    const res = await fetch(SCORE_URL);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const xml = await res.text();
+    score = await renderer.load(xml);
+
+    scheduler = new Scheduler(score.notes, Number(els.tempo.value), {
+      onStep: (i) => {
+        renderer.goTo(i); // keep the visual cursor in lockstep with the index
+        matcher.reset(); // restart sustain timing for the new note
+        updatePlayhead();
+      },
+      onEnd: () => {
+        setPlayLabel();
+        els.status.textContent = "Reached the end. Press Play to replay from the top.";
+      },
+    });
+
+    renderer.goTo(0);
+    updatePlayhead();
+  } catch (err) {
+    els.score.textContent = `Could not load score: ${
+      err instanceof Error ? err.message : String(err)
+    }`;
+  }
+}
+
 requestAnimationFrame(idleSweep);
+void boot();

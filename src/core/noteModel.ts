@@ -1,8 +1,9 @@
 // noteModel — the single source of truth for "what should sound when".
 //
-// For M1 there is no MusicXML yet: the "score" is a hardcoded sequence of written
-// notes. Per the hard rules, the model stores WRITTEN pitch only; any Bb transpose
-// is applied later, at match time, in the matcher.
+// Per the hard rules, the model stores WRITTEN pitch only; any Bb transpose is
+// applied later, at match time, in the matcher. M2 populates the model from a
+// parsed MusicXML score (see renderer.extractScore), one ScoreNote per cursor
+// step so the note list and the OSMD playhead stay index-aligned.
 
 export const NOTE_NAMES = [
   "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
@@ -42,13 +43,36 @@ export function midiToHz(midi: number): number {
 }
 
 // ---------------------------------------------------------------------------
-// M1 hardcoded "score": a C-major scale written C4 → C5, then back down.
-// With Bb transpose ON (default), the matcher expects these to SOUND a major
-// second lower, so to pass you sing/play the sounding pitches (Bb3, C4, D4 ...).
-// Toggle Bb OFF to match the written pitches directly.
+// Score model (MDD §6.1): the flattened, ordered melody parsed from MusicXML.
+// One ScoreNote per playhead step. `midi` is the WRITTEN pitch — the matcher
+// applies any transposition at compare time. Rests are kept (isRest) so the
+// playhead can dwell on them; they are never matchable.
 // ---------------------------------------------------------------------------
-const C_MAJOR_UP = [60, 62, 64, 65, 67, 69, 71, 72]; // C4 D4 E4 F4 G4 A4 B4 C5
-export const EXPECTED_SEQUENCE: WrittenNote[] = [
-  ...C_MAJOR_UP,
-  ...C_MAJOR_UP.slice(0, -1).reverse(), // back down, no repeated top note
-].map(note);
+
+export interface ScoreNote {
+  /** Position in the flattened melody; matches the OSMD cursor step. */
+  index: number;
+  /** MIDI of the WRITTEN pitch (NaN for rests). */
+  midi: number;
+  /** Letter name C..B (empty for rests). */
+  step: string;
+  /** Chromatic alteration in semitones: -1 flat, +1 sharp, 0 natural. */
+  alter: number;
+  /** Octave of the written pitch (0 for rests). */
+  octave: number;
+  /** Display label, e.g. "C4" or "rest". */
+  name: string;
+  /** Cumulative quarter-note beats from the start of the score. */
+  startBeat: number;
+  /** Duration in quarter-note beats. */
+  durationBeats: number;
+  /** 0-based measure index. */
+  measure: number;
+  /** True for rests (no pitch to match). */
+  isRest: boolean;
+}
+
+export interface Score {
+  title: string;
+  notes: ScoreNote[];
+}

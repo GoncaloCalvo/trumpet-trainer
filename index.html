@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Trumpet Trainer — M1 Pitch Core</title>
+    <title>Trumpet Trainer — M2 Render + Playhead</title>
     <style>
       :root {
         --bg: #11151c;
@@ -23,8 +23,9 @@
         color: var(--ink);
         line-height: 1.4;
       }
-      main { max-width: 760px; margin: 0 auto; padding: 24px 20px 64px; }
+      main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
       h1 { font-size: 1.25rem; margin: 0 0 4px; }
+      h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 12px; }
       .sub { color: var(--muted); margin: 0 0 20px; font-size: 0.9rem; }
       .panel {
         background: var(--panel);
@@ -41,62 +42,88 @@
         background: var(--accent);
         border: 0;
         border-radius: 8px;
-        padding: 10px 20px;
+        padding: 10px 18px;
         cursor: pointer;
       }
+      button.ghost { background: #2a313d; }
       button.stop { background: var(--miss); }
       button:disabled { opacity: 0.5; cursor: default; }
       label { font-size: 0.85rem; color: var(--muted); }
       input[type="range"] { width: 160px; vertical-align: middle; }
       .toggle { display: inline-flex; align-items: center; gap: 6px; }
+      .spacer { flex: 1 1 auto; }
+
+      /* Score (OSMD renders SVG into #score). White sheet for legibility. */
+      #score {
+        background: #fbfbfa;
+        border-radius: 8px;
+        padding: 8px;
+        min-height: 160px;
+        overflow-x: auto;
+      }
+      .current-note { font-size: 0.9rem; color: var(--ink); }
+      .current-note b { font-size: 1.1rem; }
 
       .big {
         display: flex; gap: 20px; flex-wrap: wrap;
         justify-content: space-between; align-items: stretch;
       }
-      .card { flex: 1 1 220px; text-align: center; padding: 8px 0; }
+      .card { flex: 1 1 200px; text-align: center; padding: 8px 0; }
       .card .cap { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
-      .note { font-size: 3rem; font-weight: 700; line-height: 1.1; }
+      .note { font-size: 2.6rem; font-weight: 700; line-height: 1.1; }
       .detail { color: var(--muted); font-size: 0.9rem; min-height: 1.2em; }
 
       .verdict {
-        text-align: center; font-size: 1.1rem; font-weight: 700;
-        padding: 10px; border-radius: 8px; background: #232a35; min-height: 1.2em;
+        text-align: center; font-size: 1rem; font-weight: 700;
+        padding: 8px; border-radius: 8px; background: #232a35; min-height: 1.2em;
       }
       .verdict.idle { color: var(--muted); }
       .verdict.miss { color: var(--miss); }
       .verdict.holding { color: var(--hold); }
       .verdict.hit { color: var(--hit); }
 
-      .bar { height: 8px; border-radius: 4px; background: #2a313d; overflow: hidden; margin-top: 8px; }
-      .bar > i { display: block; height: 100%; width: 0; background: var(--hold); transition: width 60ms linear; }
-
-      .seq { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
-      .seq span {
-        font-size: 0.8rem; padding: 3px 8px; border-radius: 6px;
-        background: #232a35; color: var(--muted);
-      }
-      .seq span.done { background: #1d3326; color: var(--hit); }
-      .seq span.current { background: var(--accent); color: #fff; }
-
-      .status { color: var(--muted); font-size: 0.85rem; min-height: 1.2em; }
       .meter { height: 6px; border-radius: 3px; background: #2a313d; overflow: hidden; }
       .meter > i { display: block; height: 100%; width: 0; background: var(--accent); }
+
+      .status { color: var(--muted); font-size: 0.85rem; min-height: 1.2em; }
       .hint { color: var(--muted); font-size: 0.8rem; }
       code { background: #232a35; padding: 1px 5px; border-radius: 4px; }
     </style>
   </head>
   <body>
     <main>
-      <h1>Trumpet Trainer — M1 Pitch Core</h1>
+      <h1>Trumpet Trainer — M2 Render + Playhead</h1>
       <p class="sub">
-        Mic capture (AudioWorklet) + YIN pitch detection, validated against a
-        hardcoded note sequence. No notation, no backend.
+        OSMD renders a bundled score; a playhead advances at tempo (auto or manual
+        step). The mic readout below is passive — pitch does not gate the playhead
+        yet (that is M3).
       </p>
 
       <div class="panel">
+        <div id="score">Loading score…</div>
+      </div>
+
+      <div class="panel">
+        <h2>Transport</h2>
         <div class="row">
-          <button id="toggle">Start</button>
+          <button id="play">▶ Play</button>
+          <button id="stop" class="ghost">■ Stop</button>
+          <button id="next" class="ghost">⏭ Next note</button>
+          <span class="spacer"></span>
+          <span>
+            <label for="tempo">Tempo: <b id="tempoVal">90</b> bpm</label><br />
+            <input type="range" id="tempo" min="40" max="200" step="1" value="90" />
+          </span>
+        </div>
+        <p class="current-note" style="margin:12px 0 0">
+          Playhead: <b id="cur">—</b> <span id="curDetail" class="detail"></span>
+        </p>
+      </div>
+
+      <div class="panel">
+        <h2>Microphone (passive readout)</h2>
+        <div class="row">
+          <button id="mic">Start mic</button>
           <span class="toggle">
             <input type="checkbox" id="bb" checked />
             <label for="bb">Bb transpose (sounding = written − 2)</label>
@@ -107,36 +134,31 @@
           </span>
         </div>
         <p id="status" class="status">
-          Click <b>Start</b> and allow microphone access. Must be served over
-          <code>http://localhost</code> (run <code>npm run dev</code>) — not a
-          <code>file://</code> URL.
+          Optional. Click <b>Start mic</b> to see live detection against the
+          playhead note. Must be served over <code>http://localhost</code>
+          (<code>npm run dev</code>) — not a <code>file://</code> URL.
         </p>
-      </div>
 
-      <div class="panel big">
-        <div class="card">
-          <div class="cap">Detected</div>
-          <div class="note" id="detNote">—</div>
-          <div class="detail" id="detDetail">no signal</div>
-          <div class="meter" style="margin-top:8px"><i id="clarity"></i></div>
+        <div class="big" style="margin-top:8px">
+          <div class="card">
+            <div class="cap">Detected</div>
+            <div class="note" id="detNote">—</div>
+            <div class="detail" id="detDetail">no signal</div>
+            <div class="meter" style="margin-top:8px"><i id="clarity"></i></div>
+          </div>
+          <div class="card">
+            <div class="cap">Expected (sounding)</div>
+            <div class="note" id="expNote">—</div>
+            <div class="detail" id="expDetail">written —</div>
+          </div>
         </div>
-        <div class="card">
-          <div class="cap">Expected (sounding)</div>
-          <div class="note" id="expNote">—</div>
-          <div class="detail" id="expDetail">written —</div>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div id="verdict" class="verdict idle">—</div>
-        <div class="bar"><i id="hold"></i></div>
-        <div class="seq" id="seq" style="margin-top:14px"></div>
+        <div id="verdict" class="verdict idle" style="margin-top:8px">—</div>
       </div>
 
       <p class="hint">
-        With Bb ON (default) you play/sing the <i>sounding</i> pitch shown above.
-        Hold the correct note ~120&nbsp;ms to register a hit; the target then
-        auto-advances and loops.
+        Auto-play advances the playhead by note duration at the chosen tempo;
+        <b>Next note</b> steps manually. With Bb ON (default) the expected
+        <i>sounding</i> pitch is a major second below the written note.
       </p>
     </main>
 
