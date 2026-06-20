@@ -89,3 +89,25 @@ export function measureStartIndex(notes: ScoreNote[], index: number): number {
   while (i > 0 && notes[i - 1].measure === measure) i -= 1;
   return i;
 }
+
+/**
+ * Number of measures in the score (highest 0-based measure index + 1). Used to
+ * populate the section-select dropdowns (F-20).
+ */
+export function measureCount(notes: ScoreNote[]): number {
+  if (notes.length === 0) return 0;
+  return notes[notes.length - 1].measure + 1;
+}
+
+/** First note index in measure `m` (the section-start target). -1 if none. */
+export function measureFirstIndex(notes: ScoreNote[], m: number): number {
+  return notes.findIndex((n) => n.measure === m);
+}
+
+/** Last note index in measure `m` (the section-end target). -1 if none. */
+export function measureLastIndex(notes: ScoreNote[], m: number): number {
+  for (let i = notes.length - 1; i >= 0; i -= 1) {
+    if (notes[i].measure === m) return i;
+  }
+  return -1;
+}

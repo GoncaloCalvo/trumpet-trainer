@@ -9,9 +9,15 @@
 // rewind mode). Rests have no pitch to match, so the timer still passes them at
 // tempo. Ungated (mode "off") = the original M2 free-running play-along.
 //
+// M4 section/loop (F-20): the playhead is bounded to [startIdx, endIdx] instead
+// of the whole score. setRange picks the active stretch (mapped from measures in
+// main.ts); setLoop makes reaching the end jump back to startIdx instead of
+// stopping. Loop-back is centralised in advanceOrEnd, so it applies to BOTH the
+// tempo timer (off mode) and gateAdvance (a gated hit on the last note).
+//
 // Timing: bpm counts quarter-note beats per minute, so a note dwells for
 // durationBeats * (60000 / bpm) ms. Under gating this clock only paces rests
-// (and, later, reference audio); pitched advancement is self-paced by the player.
+// (and reference audio); pitched advancement is self-paced by the player.
 
 import { ScoreNote } from "./noteModel";
 
@@ -26,13 +32,18 @@ export class Scheduler {
   private idx = 0;
   private playing = false;
   private gated = false;
+  private looping = false;
+  private startIdx = 0;
+  private endIdx: number;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private notes: ScoreNote[],
     private bpm: number,
     private cb: SchedulerCallbacks,
-  ) {}
+  ) {
+    this.endIdx = Math.max(0, notes.length - 1);
+  }
 
   get index(): number {
     return this.idx;
@@ -42,8 +53,8 @@ export class Scheduler {
     return this.playing;
   }
 
-  private get atEnd(): boolean {
-    return this.idx >= this.notes.length - 1;
+  private get atRangeEnd(): boolean {
+    return this.idx >= this.endIdx;
   }
 
   get isGated(): boolean {
@@ -53,6 +64,31 @@ export class Scheduler {
   /** Tempo change applies from the next note (no mid-note restart). */
   setBpm(bpm: number): void {
     this.bpm = bpm;
+  }
+
+  /**
+   * Bound the playhead to [start, end] (inclusive indices). Used by section
+   * select (F-20). Clamps to the score, keeps start <= end, and pulls the
+   * playhead inside the new range if it fell outside. Re-arms timing if playing.
+   */
+  setRange(start: number, end: number): void {
+    const last = Math.max(0, this.notes.length - 1);
+    this.startIdx = Math.min(Math.max(0, start), last);
+    this.endIdx = Math.min(Math.max(this.startIdx, end), last);
+    if (this.idx < this.startIdx || this.idx > this.endIdx) {
+      this.clearTimer();
+      this.seek(this.startIdx);
+      if (this.playing) this.scheduleAdvance();
+    }
+  }
+
+  get rangeStart(): number {
+    return this.startIdx;
+  }
+
+  /** When on, reaching the range end loops back to the start instead of ending. */
+  setLoop(on: boolean): void {
+    this.looping = on;
   }
 
   /**
@@ -86,7 +122,7 @@ export class Scheduler {
 
   play(): void {
     if (this.playing || this.notes.length === 0) return;
-    if (this.atEnd) this.seek(0); // replay from the top if parked at the end
+    if (this.atRangeEnd) this.seek(this.startIdx); // replay the section if parked at its end
     this.playing = true;
     this.scheduleAdvance();
   }
@@ -99,13 +135,13 @@ export class Scheduler {
   stop(): void {
     this.playing = false;
     this.clearTimer();
-    this.seek(0);
+    this.seek(this.startIdx);
   }
 
   /** Manual non-tempo advance for M2 validation; pauses auto-play. */
   step(): void {
     this.pause();
-    if (this.idx < this.notes.length - 1) this.seek(this.idx + 1);
+    if (this.idx < this.endIdx) this.seek(this.idx + 1);
   }
 
   private seek(i: number): void {
@@ -126,7 +162,12 @@ export class Scheduler {
   }
 
   private advanceOrEnd(): void {
-    if (this.atEnd) {
+    if (this.atRangeEnd) {
+      if (this.looping) {
+        this.seek(this.startIdx); // loop the section instead of stopping (F-20)
+        this.scheduleAdvance();
+        return;
+      }
       this.playing = false;
       this.cb.onEnd();
       return;
