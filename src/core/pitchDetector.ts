@@ -6,9 +6,13 @@
 // audio hot path. If this underperforms on real trumpet tone, `pitchy` (McLeod)
 // is a drop-in replacement behind the same `detectPitch` signature.
 //
-// NOTE: runs on the MAIN THREAD for M1 (deliberate — validate first, optimise
-// later). The capture worklet only frames audio; this is called per frame from
-// main.ts. To move off-thread later, call this inside the worklet instead.
+// ⚠ CANONICAL REFERENCE — as of M8a, detection runs OFF the main thread, inside
+//   the AudioWorklet. The actual runtime copy is a hand-port in
+//   `public/capture-processor.js` (worklets can't import bundled modules and must
+//   load identically in dev/prod across browsers, so it's self-contained). This
+//   typed version is the documented source of truth: if you change the algorithm
+//   here, mirror it there (and vice-versa). Kept as a core module per the
+//   architecture; safe to unit-test against.
 
 export interface PitchResult {
   /** Estimated fundamental in Hz, or 0 if no confident pitch was found. */

@@ -7,8 +7,7 @@
 
 import { Renderer, NOTE_DEFAULT_COLOR } from "./core/renderer";
 import { Scheduler } from "./core/scheduler";
-import { AudioEngine } from "./core/audioEngine";
-import { detectPitch } from "./core/pitchDetector";
+import { AudioEngine, PitchFrame } from "./core/audioEngine";
 import { Matcher } from "./core/matcher";
 import {
   GatingController,
@@ -40,11 +39,16 @@ const CLARITY_GATE = 0.6; // reject low-confidence YIN estimates (noise/silence)
 const SIGNAL_TIMEOUT_MS = 250; // clear "detected" display when frames go quiet
 
 // Per-note feedback colours (F-7): current = neutral, hit = green, miss = red.
+// Kept in step with the --hit / --miss palette tokens in index.html so a
+// notehead on the ivory sheet reads the same as the tuner verdict.
 const STATE_COLOR: Record<NoteState, string> = {
   current: NOTE_DEFAULT_COLOR,
-  hit: "#3fb950",
-  miss: "#f0533f",
+  hit: "#6cc24a",
+  miss: "#e0533b",
 };
+
+// Tuner needle spans ±CENTS_RANGE; detected deviation maps onto that scale.
+const CENTS_RANGE = 50;
 
 // --- DOM ------------------------------------------------------------------
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -77,6 +81,7 @@ const els = {
   stop: $<HTMLButtonElement>("stop"),
   next: $<HTMLButtonElement>("next"),
   follow: $<HTMLInputElement>("follow"),
+  noteNames: $<HTMLInputElement>("noteNames"),
   tempo: $<HTMLInputElement>("tempo"),
   tempoVal: $<HTMLElement>("tempoVal"),
   cur: $<HTMLElement>("cur"),
@@ -94,6 +99,7 @@ const els = {
   detNote: $<HTMLElement>("detNote"),
   detDetail: $<HTMLElement>("detDetail"),
   clarity: $<HTMLElement>("clarity"),
+  needle: $<HTMLElement>("needle"),
   expNote: $<HTMLElement>("expNote"),
   expDetail: $<HTMLElement>("expDetail"),
   verdict: $<HTMLElement>("verdict"),
@@ -162,10 +168,23 @@ function updateExpected(): void {
   }`;
 }
 
+/** Position the tuner needle from a cents deviation (null = no signal: park it
+ *  faint at centre). Live/in-tune highlighting is layered on by the caller. */
+function setNeedle(cents: number | null): void {
+  if (cents === null) {
+    els.needle.classList.remove("live", "intune");
+    els.needle.style.left = "50%";
+    return;
+  }
+  const clamped = Math.max(-CENTS_RANGE, Math.min(CENTS_RANGE, cents));
+  els.needle.style.left = `${50 + (clamped / CENTS_RANGE) * 50}%`;
+  els.needle.classList.add("live");
+}
+
 // --- Mic detection per frame (passive — never advances the playhead) -------
-function onFrame(frame: Float32Array, sampleRate: number): void {
+// YIN now runs in the worklet (M8a); this receives the derived pitch estimate.
+function onPitch({ frequency, clarity }: PitchFrame): void {
   lastFrameAt = performance.now();
-  const { frequency, clarity } = detectPitch(frame, sampleRate);
 
   let detectedMidi: number | null = null;
   let detectedCents = 0;
@@ -178,11 +197,16 @@ function onFrame(frame: Float32Array, sampleRate: number): void {
     const sign = cents > 0 ? "+" : "";
     els.detDetail.textContent = `${frequency.toFixed(1)} Hz · ${sign}${cents}¢ · clarity ${clarity.toFixed(2)}`;
     els.clarity.style.width = `${Math.round(clarity * 100)}%`;
+    setNeedle(cents);
   } else {
     els.detNote.textContent = "—";
     els.detDetail.textContent = "no signal";
     els.clarity.style.width = "0";
+    setNeedle(null);
   }
+
+  // In-tune glow tracks the match verdict below; clear it unless re-armed.
+  els.needle.classList.remove("intune");
 
   const n = currentNote();
   if (!n || n.isRest) {
@@ -207,6 +231,11 @@ function onFrame(frame: Float32Array, sampleRate: number): void {
     holding: "… in tune",
     hit: "✓ matches playhead",
   }[result.status];
+  // Lock the needle green while the player is on the right pitch (holding/hit).
+  els.needle.classList.toggle(
+    "intune",
+    result.status === "holding" || result.status === "hit",
+  );
 
   // Drive the playhead: hit advances, miss holds/rewinds (no-op when mode "off").
   gating?.feed(result, lastFrameAt);
@@ -217,6 +246,7 @@ function idleSweep(): void {
     els.detNote.textContent = "—";
     els.detDetail.textContent = "no signal";
     els.clarity.style.width = "0";
+    setNeedle(null);
     els.verdict.className = "verdict idle";
     els.verdict.textContent = "—";
   }
@@ -242,6 +272,8 @@ els.play.addEventListener("click", async () => {
   if (mode !== "off" && !engine.running) {
     const ok = await startMic();
     if (!ok) return;
+  } else if (mode !== "off" && engine.suspended) {
+    await engine.resume(); // re-arm a mic the browser interrupted
   }
   scheduler.play();
   // Begin recording a stats session for a gated, signed-in run. The isActive
@@ -354,24 +386,57 @@ els.reference.addEventListener("change", () => {
   }
 });
 
+/** Turn a getUserMedia / audio failure into plain guidance (NFR-3). */
+function micErrorMessage(err: unknown): string {
+  const name = err instanceof DOMException ? err.name : "";
+  switch (name) {
+    case "NotAllowedError":
+    case "SecurityError":
+      return "Microphone blocked. Allow mic access for this site in your browser settings, then try again.";
+    case "NotFoundError":
+    case "OverconstrainedError":
+      return "No microphone found. Connect one and try again.";
+    case "NotReadableError":
+      return "The microphone is in use by another app. Close it and try again.";
+    default:
+      if (!window.isSecureContext) {
+        return "Audio needs a secure context — open the app over http://localhost or https, not file://.";
+      }
+      return `Could not start audio: ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
 /** Acquire the mic + start framing. Returns true on success. */
 async function startMic(): Promise<boolean> {
   if (engine.running) return true;
   els.mic.disabled = true;
-  els.status.textContent = "Requesting microphone…";
+  // NFR-3: explain why we want the mic before the browser prompt appears.
+  els.status.textContent =
+    "Trumpet Trainer listens to gate the playhead. Audio is analysed on your device and never uploaded. Allow microphone access when prompted…";
   try {
-    await engine.start({ frameSize: FRAME_SIZE, onFrame });
+    await engine.start({ frameSize: FRAME_SIZE, onPitch, onInterruption });
     els.mic.textContent = "Stop mic";
     els.mic.classList.add("stop");
     setModeStatus(selectedMode());
     return true;
   } catch (err) {
-    els.status.textContent = `Could not start audio: ${
-      err instanceof Error ? err.message : String(err)
-    }`;
+    els.status.textContent = micErrorMessage(err);
     return false;
   } finally {
     els.mic.disabled = false;
+  }
+}
+
+/** Mobile interruption (call/backgrounding/route change) paused or resumed audio. */
+function onInterruption(suspended: boolean): void {
+  if (!engine.running) return;
+  if (suspended) {
+    els.mic.textContent = "Resume mic";
+    els.status.textContent =
+      "Mic paused — the browser interrupted audio. Tap Resume, or return to this tab to continue.";
+  } else {
+    els.mic.textContent = "Stop mic";
+    setModeStatus(selectedMode());
   }
 }
 
@@ -384,6 +449,12 @@ async function stopMic(): Promise<void> {
 }
 
 els.mic.addEventListener("click", () => {
+  // If a mobile interruption suspended the context, the click is the gesture
+  // iOS needs to resume it rather than tear down / re-arm.
+  if (engine.running && engine.suspended) {
+    void engine.resume();
+    return;
+  }
   void (engine.running ? stopMic() : startMic());
 });
 
@@ -721,6 +792,10 @@ els.follow.addEventListener("change", () => {
   renderer.setFollowCursor(els.follow.checked);
 });
 
+els.noteNames.addEventListener("change", () => {
+  renderer.setNoteNames(els.noteNames.checked);
+});
+
 // --- Account (M6a) ---------------------------------------------------------
 /** Swap the Account panel between the sign-in form and the signed-in view, and
  *  show/refresh the stats dashboard (which only exists for a signed-in user). */
@@ -844,7 +919,14 @@ async function refreshStats(): Promise<void> {
 
 function fmtDate(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString();
+  if (Number.isNaN(d.getTime())) return "—";
+  // Compact form so the "When" column fits the narrow stats rail.
+  return d.toLocaleString(undefined, {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 /** Render recent sessions + per-piece bests into the dashboard panel. */
