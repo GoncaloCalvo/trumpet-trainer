@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Trumpet Trainer — M4 Controls</title>
+    <title>Trumpet Trainer — M5 Library</title>
     <style>
       :root {
         --bg: #11151c;
@@ -92,15 +92,36 @@
   </head>
   <body>
     <main>
-      <h1>Trumpet Trainer — M4 Controls</h1>
+      <h1>Trumpet Trainer — M5 Library</h1>
       <p class="sub">
-        OSMD renders a bundled score; the mic <b>gates</b> the playhead. With
-        gating on, the playhead parks on each note until you play it
+        Pick a score from the <b>library</b> (served by the backend) or upload
+        your own; the mic <b>gates</b> the playhead. With gating on, the playhead
+        parks on each note until you play it
         (<span style="color:var(--hit)">green</span>) and a wrong note holds or
-        rewinds (<span style="color:var(--miss)">red</span>). M4 adds
-        <b>section/loop</b> select and a <b>reference</b> tone. Press <b>Play</b> —
-        it starts the mic for you.
+        rewinds (<span style="color:var(--miss)">red</span>). Section/loop select
+        and a reference tone are in the panels below. Press <b>Play</b> — it
+        starts the mic for you.
       </p>
+
+      <div class="panel">
+        <h2>Library</h2>
+        <div class="row">
+          <span>
+            <label for="library">Piece</label><br />
+            <select id="library"></select>
+          </span>
+          <span class="spacer"></span>
+          <span>
+            <label for="upload">Add your own (.musicxml / .xml / .mxl)</label><br />
+            <input type="file" id="upload" accept=".musicxml,.xml,.mxl" />
+            <button id="uploadBtn" class="ghost">Upload</button>
+          </span>
+        </div>
+        <p id="libStatus" class="hint" style="margin:10px 0 0">
+          Choose a piece to load it. Uploads are validated on the backend
+          (music21) before they appear here — unreadable files are rejected.
+        </p>
+      </div>
 
       <div class="panel">
         <div id="score">Loading score…</div>
@@ -112,12 +133,20 @@
           <button id="play">▶ Play</button>
           <button id="stop" class="ghost">■ Stop</button>
           <button id="next" class="ghost">⏭ Next note</button>
+          <span class="toggle">
+            <input type="checkbox" id="follow" checked />
+            <label for="follow">Follow playhead</label>
+          </span>
           <span class="spacer"></span>
           <span>
             <label for="tempo">Tempo: <b id="tempoVal">90</b> bpm</label><br />
             <input type="range" id="tempo" min="40" max="200" step="1" value="90" />
           </span>
         </div>
+        <p class="hint" style="margin:10px 0 0">
+          <b>Follow playhead</b> auto-scrolls to keep the green line in view. Turn
+          it off on a big score if the page keeps jumping while you read or pause.
+        </p>
         <p class="current-note" style="margin:12px 0 0">
           Playhead: <b id="cur">—</b> <span id="curDetail" class="detail"></span>
         </p>

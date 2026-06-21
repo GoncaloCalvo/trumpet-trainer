@@ -28,7 +28,9 @@ import {
 } from "./core/noteModel";
 
 // --- Tunables --------------------------------------------------------------
-const SCORE_URL = "/scores/c-major-scale.musicxml";
+// Scores now come from the backend library API (M5), proxied at /api in dev.
+// The practice loop stays offline-friendly (NFR-5): once a piece's MusicXML is
+// fetched, nothing here round-trips to the backend mid-session.
 const FRAME_SIZE = 2048; // ~43 ms @ 48 kHz
 const MIN_HOLD_MS = 120; // sustain a correct pitch this long before it's a "hit"
 const MIN_MISS_MS = 90; // sustain a wrong pitch this long before gating reacts
@@ -46,9 +48,14 @@ const STATE_COLOR: Record<NoteState, string> = {
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const els = {
   score: $<HTMLDivElement>("score"),
+  library: $<HTMLSelectElement>("library"),
+  upload: $<HTMLInputElement>("upload"),
+  uploadBtn: $<HTMLButtonElement>("uploadBtn"),
+  libStatus: $<HTMLElement>("libStatus"),
   play: $<HTMLButtonElement>("play"),
   stop: $<HTMLButtonElement>("stop"),
   next: $<HTMLButtonElement>("next"),
+  follow: $<HTMLInputElement>("follow"),
   tempo: $<HTMLInputElement>("tempo"),
   tempoVal: $<HTMLElement>("tempoVal"),
   cur: $<HTMLElement>("cur"),
@@ -354,15 +361,23 @@ function setModeStatus(mode: GatingMode): void {
         } gating on — play each note to advance.`;
 }
 
-// --- Boot -----------------------------------------------------------------
-async function boot(): Promise<void> {
-  try {
-    const res = await fetch(SCORE_URL);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const xml = await res.text();
-    score = await renderer.load(xml);
+// --- Library + piece loading ----------------------------------------------
+interface PieceMeta {
+  id: number;
+  title: string;
+  source: string;
+  measureCount: number;
+}
+let library: PieceMeta[] = [];
 
-    scheduler = new Scheduler(score.notes, Number(els.tempo.value), {
+/**
+ * Build the scheduler + gating for a freshly loaded score. Called on every
+ * piece load (initial and on library switch / upload), so it fully rebuilds
+ * the playhead state for the new note list.
+ */
+function setupScheduling(loaded: Score): void {
+    score = loaded;
+    scheduler = new Scheduler(loaded.notes, Number(els.tempo.value), {
       onStep: (i) => {
         // A backward jump (rewind or loop-back) replays a stretch — wipe its
         // hit/miss colouring so the new pass starts clean. Forward steps keep
@@ -408,12 +423,108 @@ async function boot(): Promise<void> {
     renderer.goTo(0);
     prevStepIndex = 0;
     updatePlayhead();
+}
+
+function errMsg(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** Fetch a piece's MusicXML and (re)build the practice loop around it. */
+async function loadPiece(id: number): Promise<void> {
+  try {
+    scheduler?.stop(); // halt any running playhead before swapping scores
+    els.libStatus.textContent = "Loading…";
+    const res = await fetch(`/api/pieces/${id}/musicxml`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    // After this point the practice loop is fully client-side (NFR-5): no
+    // further backend round-trips until the player picks a different piece.
+    const xml = await res.text();
+    const loaded = await renderer.load(xml);
+    setupScheduling(loaded);
+    const meta = library.find((p) => p.id === id);
+    els.libStatus.textContent = meta
+      ? `Loaded “${meta.title}” — ${meta.measureCount} bar(s), ${meta.source}.`
+      : "Loaded.";
   } catch (err) {
-    els.score.textContent = `Could not load score: ${
-      err instanceof Error ? err.message : String(err)
-    }`;
+    els.score.textContent = `Could not load score: ${errMsg(err)}`;
+    els.libStatus.textContent = `Could not load score: ${errMsg(err)}`;
   }
 }
 
+function populateLibrarySelect(): void {
+  els.library.innerHTML = "";
+  for (const p of library) {
+    const opt = document.createElement("option");
+    opt.value = String(p.id);
+    opt.textContent = `${p.title} — ${p.measureCount} bar(s) · ${p.source}`;
+    els.library.appendChild(opt);
+  }
+}
+
+/** Pull the library list; optionally select + load a specific piece. */
+async function refreshLibrary(
+  opts: { select?: number; loadSelected?: boolean } = {},
+): Promise<void> {
+  try {
+    const res = await fetch("/api/pieces");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    library = (await res.json()) as PieceMeta[];
+    populateLibrarySelect();
+    if (library.length === 0) {
+      els.libStatus.textContent = "Library is empty — upload a score to begin.";
+      els.score.textContent = "No pieces in the library yet.";
+      return;
+    }
+    const target = opts.select ?? library[0].id;
+    els.library.value = String(target);
+    if (opts.loadSelected !== false) await loadPiece(target);
+  } catch (err) {
+    els.libStatus.textContent = `Could not reach the library API (${errMsg(
+      err,
+    )}). Is the backend running on :8000?`;
+    els.score.textContent = "Library unavailable — start the backend, then reload.";
+  }
+}
+
+/** Upload a user score; the backend validates it (music21) before it lists. */
+async function uploadPiece(): Promise<void> {
+  const file = els.upload.files?.[0];
+  if (!file) {
+    els.libStatus.textContent = "Pick a file to upload first.";
+    return;
+  }
+  els.uploadBtn.disabled = true;
+  els.libStatus.textContent = `Uploading “${file.name}”…`;
+  try {
+    const body = new FormData();
+    body.append("file", file);
+    const res = await fetch("/api/pieces", { method: "POST", body });
+    if (!res.ok) {
+      // The backend returns { detail } on a 422 (e.g. unparseable MusicXML).
+      const payload = (await res.json().catch(() => null)) as { detail?: string } | null;
+      throw new Error(payload?.detail ?? `HTTP ${res.status}`);
+    }
+    const piece = (await res.json()) as PieceMeta;
+    els.upload.value = "";
+    await refreshLibrary({ select: piece.id });
+    els.libStatus.textContent = `Added “${piece.title}” and loaded it.`;
+  } catch (err) {
+    els.libStatus.textContent = `Upload rejected: ${errMsg(err)}`;
+  } finally {
+    els.uploadBtn.disabled = false;
+  }
+}
+
+els.library.addEventListener("change", () => {
+  void loadPiece(Number(els.library.value));
+});
+els.uploadBtn.addEventListener("click", () => void uploadPiece());
+
+els.follow.addEventListener("change", () => {
+  renderer.setFollowCursor(els.follow.checked);
+});
+
+// --- Boot -----------------------------------------------------------------
+renderer.setFollowCursor(els.follow.checked); // honour the checkbox's initial state
 requestAnimationFrame(idleSweep);
-void boot();
+void refreshLibrary();

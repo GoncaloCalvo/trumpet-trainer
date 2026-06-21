@@ -132,6 +132,15 @@ export class Renderer {
     }
   }
 
+  /**
+   * Toggle auto-scroll/page-turn that keeps the playhead in view (F-8). On a
+   * tall score the constant re-centring makes the page hard to read or pause,
+   * so this lets the UI turn it off without a re-render.
+   */
+  setFollowCursor(enabled: boolean): void {
+    this.osmd.FollowCursor = enabled;
+  }
+
   showCursor(): void {
     this.osmd.cursor.show();
   }
