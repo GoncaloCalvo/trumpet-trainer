@@ -1,14 +1,13 @@
 """Persistence models.
 
-M5 slice of MDD §7. Only `Piece` is built. The rest of the §7 model is
-deferred:
+MDD §7. M6a adds `User` and ties uploads to it via `Piece.owner_id`. The
+stats half of §7 is still deferred to M6b:
 
-    User      { id, email, passwordHash, createdAt }          -> M6
-    Session   { id, userId, pieceId, tempoPct, ... stats }    -> M6
-    MissEvent { sessionId, noteIndex, count }                 -> M6
+    Session   { id, userId, pieceId, tempoPct, ... stats }    -> M6b
+    MissEvent { sessionId, noteIndex, count }                 -> M6b
 
-`ownerId` is present now (nullable) so uploads can be tied to a user in M6
-without a migration; in M5 everything is anonymous (ownerId is None).
+`Piece.owner_id` (nullable) predates M6: null = bundled or anonymous upload;
+a user id once that user is signed in (set at upload time, see main.py).
 """
 from __future__ import annotations
 
@@ -22,6 +21,18 @@ from .db import Base
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Unique login identity. NFR-3: account data is intentionally minimal —
+    # email + auth, nothing more.
+    email: Mapped[str] = mapped_column(String, nullable=False, unique=True, index=True)
+    # bcrypt hash (never the plaintext); see app/auth.py.
+    password_hash: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
 
 class Piece(Base):

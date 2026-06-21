@@ -1,19 +1,29 @@
-# Trumpet Trainer — Backend (M5)
+# Trumpet Trainer — Backend (M6a)
 
 Small Python REST API: serves the bundled score library, serves a piece's
-MusicXML to the practice loop, and accepts user uploads (validated with
-[`music21`](https://web.mit.edu/music21/)).
+MusicXML to the practice loop, accepts user uploads (validated with
+[`music21`](https://web.mit.edu/music21/)), and handles **accounts** (signup /
+login via JWT bearer tokens).
 
 Per the project's hard rules, **no raw audio ever reaches this service** — the
 backend only ever sees MusicXML (and, in a later milestone, derived stats).
-Accounts, stats persistence, and OMR are **not** part of M5.
+Accounts are **optional**: logged-out practice still works; signing in ties
+uploads to the account. Stats persistence and OMR are **not** part of M6a
+(stats land in M6b, OMR in M7).
 
 ## Stack
 
 - **FastAPI** + **uvicorn** — REST + auto OpenAPI docs at `/docs`.
-- **SQLAlchemy** + **SQLite** — one `Piece` table (`storage/trumpet.db`).
+- **SQLAlchemy** + **SQLite** — `Piece` + `User` tables (`storage/trumpet.db`).
 - **music21** — parse/validate uploads; reject unreadable files (NFR-4).
+- **bcrypt** — salted password hashing. **PyJWT** — signed bearer tokens.
 - MusicXML blobs stored on disk under `storage/pieces/`.
+
+### Auth config
+
+Login/signup return a JWT signed with `TT_JWT_SECRET`. In production **set that
+env var** to a long random string; without it the server falls back to a known
+dev secret (fine locally, insecure if exposed). Tokens are valid for 7 days.
 
 `storage/` (DB + score files) is gitignored; it's recreated and reseeded with
 the bundled sample (`public/scores/c-major-scale.musicxml`) on first start.
@@ -45,10 +55,18 @@ root. Interactive API docs: <http://localhost:8000/docs>.
 | Method | Path                          | Purpose                                  |
 | ------ | ----------------------------- | ---------------------------------------- |
 | GET    | `/api/health`                 | Liveness check                           |
-| GET    | `/api/pieces`                 | List library (bundled + uploaded)        |
+| POST   | `/api/auth/signup`            | Create account → `{ token, email }`      |
+| POST   | `/api/auth/login`             | Log in → `{ token, email }`              |
+| GET    | `/api/auth/me`                | Current user (requires bearer token)     |
+| GET    | `/api/pieces`                 | List library (bundled + your uploads)    |
 | GET    | `/api/pieces/{id}/musicxml`   | Raw MusicXML for the practice loop       |
 | POST   | `/api/pieces`                 | Upload `.musicxml` / `.xml` / `.mxl`     |
 
 Uploads are normalized to uncompressed MusicXML on the server (so `.mxl` is
 unzipped) and re-served as plain text the frontend hands straight to OSMD.
 Unparseable or wrong-type files are rejected with `422`.
+
+The piece routes take the bearer token when present: bundled pieces are public,
+uploads are visible only to their owner (anonymous uploads only to the
+logged-out view). `POST /api/pieces` stamps the uploader as owner when signed
+in. None of the piece routes *require* auth — practice works logged-out.

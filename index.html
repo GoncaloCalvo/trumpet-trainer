@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Trumpet Trainer — M5 Library</title>
+    <title>Trumpet Trainer — M6 Accounts</title>
     <style>
       :root {
         --bg: #11151c;
@@ -16,6 +16,10 @@
         --hold: #d6a000;
       }
       * { box-sizing: border-box; }
+      /* Author display rules (e.g. .row{display:flex}) outrank the UA
+         [hidden] rule, so make hidden win explicitly — the Account panel
+         toggles between its two .row views with the hidden attribute. */
+      [hidden] { display: none !important; }
       body {
         margin: 0;
         font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -50,6 +54,16 @@
       button:disabled { opacity: 0.5; cursor: default; }
       label { font-size: 0.85rem; color: var(--muted); }
       input[type="range"] { width: 160px; vertical-align: middle; }
+      input[type="email"], input[type="password"] {
+        font: inherit;
+        background: var(--bg);
+        color: var(--ink);
+        border: 1px solid #2a313d;
+        border-radius: 8px;
+        padding: 8px 10px;
+        width: 210px;
+        max-width: 100%;
+      }
       .toggle { display: inline-flex; align-items: center; gap: 6px; }
       .spacer { flex: 1 1 auto; }
 
@@ -92,7 +106,7 @@
   </head>
   <body>
     <main>
-      <h1>Trumpet Trainer — M5 Library</h1>
+      <h1>Trumpet Trainer — M6 Accounts</h1>
       <p class="sub">
         Pick a score from the <b>library</b> (served by the backend) or upload
         your own; the mic <b>gates</b> the playhead. With gating on, the playhead
@@ -102,6 +116,34 @@
         and a reference tone are in the panels below. Press <b>Play</b> — it
         starts the mic for you.
       </p>
+
+      <div class="panel">
+        <h2>Account</h2>
+        <div class="row" id="authForm">
+          <span>
+            <label for="authEmail">Email</label><br />
+            <input type="email" id="authEmail" autocomplete="username"
+                   placeholder="you@example.com" />
+          </span>
+          <span>
+            <label for="authPassword">Password</label><br />
+            <input type="password" id="authPassword" autocomplete="current-password"
+                   placeholder="at least 8 characters" />
+          </span>
+          <button id="loginBtn" class="ghost">Log in</button>
+          <button id="signupBtn" class="ghost">Sign up</button>
+        </div>
+        <div class="row" id="authUser" hidden>
+          <span>Signed in as <b id="authEmailLabel">—</b></span>
+          <span class="spacer"></span>
+          <button id="logoutBtn" class="ghost">Log out</button>
+        </div>
+        <p id="authStatus" class="hint" style="margin:10px 0 0">
+          Accounts are optional — you can practise without one. Sign in to keep
+          your uploads tied to your account (saved stats arrive in a later
+          milestone).
+        </p>
+      </div>
 
       <div class="panel">
         <h2>Library</h2>

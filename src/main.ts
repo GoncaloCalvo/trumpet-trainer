@@ -16,6 +16,7 @@ import {
   NoteState,
 } from "./core/gatingController";
 import { ReferenceSynth } from "./core/referenceSynth";
+import { AuthClient, AuthUser } from "./core/auth";
 import {
   hzToMidiCents,
   measureCount,
@@ -48,6 +49,15 @@ const STATE_COLOR: Record<NoteState, string> = {
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const els = {
   score: $<HTMLDivElement>("score"),
+  authEmail: $<HTMLInputElement>("authEmail"),
+  authPassword: $<HTMLInputElement>("authPassword"),
+  loginBtn: $<HTMLButtonElement>("loginBtn"),
+  signupBtn: $<HTMLButtonElement>("signupBtn"),
+  authForm: $<HTMLDivElement>("authForm"),
+  authUser: $<HTMLDivElement>("authUser"),
+  authEmailLabel: $<HTMLElement>("authEmailLabel"),
+  logoutBtn: $<HTMLButtonElement>("logoutBtn"),
+  authStatus: $<HTMLElement>("authStatus"),
   library: $<HTMLSelectElement>("library"),
   upload: $<HTMLInputElement>("upload"),
   uploadBtn: $<HTMLButtonElement>("uploadBtn"),
@@ -87,6 +97,7 @@ const matcher = new Matcher({
 });
 const engine = new AudioEngine();
 const reference = new ReferenceSynth();
+const auth = new AuthClient();
 
 let score: Score | null = null;
 let scheduler: Scheduler | null = null;
@@ -434,7 +445,7 @@ async function loadPiece(id: number): Promise<void> {
   try {
     scheduler?.stop(); // halt any running playhead before swapping scores
     els.libStatus.textContent = "Loading…";
-    const res = await fetch(`/api/pieces/${id}/musicxml`);
+    const res = await auth.authedFetch(`/api/pieces/${id}/musicxml`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     // After this point the practice loop is fully client-side (NFR-5): no
     // further backend round-trips until the player picks a different piece.
@@ -466,7 +477,7 @@ async function refreshLibrary(
   opts: { select?: number; loadSelected?: boolean } = {},
 ): Promise<void> {
   try {
-    const res = await fetch("/api/pieces");
+    const res = await auth.authedFetch("/api/pieces");
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     library = (await res.json()) as PieceMeta[];
     populateLibrarySelect();
@@ -498,7 +509,7 @@ async function uploadPiece(): Promise<void> {
   try {
     const body = new FormData();
     body.append("file", file);
-    const res = await fetch("/api/pieces", { method: "POST", body });
+    const res = await auth.authedFetch("/api/pieces", { method: "POST", body });
     if (!res.ok) {
       // The backend returns { detail } on a 422 (e.g. unparseable MusicXML).
       const payload = (await res.json().catch(() => null)) as { detail?: string } | null;
@@ -524,7 +535,59 @@ els.follow.addEventListener("change", () => {
   renderer.setFollowCursor(els.follow.checked);
 });
 
+// --- Account (M6a) ---------------------------------------------------------
+/** Swap the Account panel between the sign-in form and the signed-in view. */
+function renderAuth(user: AuthUser | null): void {
+  const authed = user !== null;
+  els.authForm.hidden = authed;
+  els.authUser.hidden = !authed;
+  if (user) els.authEmailLabel.textContent = user.email;
+}
+
+/** Run login or signup, then refresh the library so ownership takes effect. */
+async function doAuth(kind: "login" | "signup"): Promise<void> {
+  const email = els.authEmail.value.trim();
+  const password = els.authPassword.value;
+  if (!email || !password) {
+    els.authStatus.textContent = "Enter an email and password.";
+    return;
+  }
+  els.loginBtn.disabled = els.signupBtn.disabled = true;
+  els.authStatus.textContent = kind === "login" ? "Logging in…" : "Creating account…";
+  try {
+    if (kind === "login") await auth.login(email, password);
+    else await auth.signup(email, password);
+    els.authPassword.value = "";
+    els.authStatus.textContent = `Signed in as ${auth.currentUser?.email}. Your uploads are tied to this account.`;
+    // Ownership changes what's visible — reload the list (and a piece).
+    await refreshLibrary();
+  } catch (err) {
+    els.authStatus.textContent = `${
+      kind === "login" ? "Login" : "Sign up"
+    } failed: ${errMsg(err)}`;
+  } finally {
+    els.loginBtn.disabled = els.signupBtn.disabled = false;
+  }
+}
+
+els.loginBtn.addEventListener("click", () => void doAuth("login"));
+els.signupBtn.addEventListener("click", () => void doAuth("signup"));
+els.logoutBtn.addEventListener("click", () => {
+  auth.logout();
+  els.authStatus.textContent = "Signed out. Practising anonymously.";
+  void refreshLibrary();
+});
+auth.onChange(renderAuth);
+
 // --- Boot -----------------------------------------------------------------
 renderer.setFollowCursor(els.follow.checked); // honour the checkbox's initial state
 requestAnimationFrame(idleSweep);
-void refreshLibrary();
+
+async function boot(): Promise<void> {
+  // Restore any saved session first so the very first library fetch is made
+  // with the right identity (the list is filtered by owner server-side).
+  await auth.init();
+  renderAuth(auth.currentUser);
+  await refreshLibrary();
+}
+void boot();
