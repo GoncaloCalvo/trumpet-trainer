@@ -17,6 +17,7 @@ import {
 } from "./core/gatingController";
 import { ReferenceSynth } from "./core/referenceSynth";
 import { AuthClient, AuthUser } from "./core/auth";
+import { StatsRecorder, SessionMeta } from "./core/statsRecorder";
 import {
   hzToMidiCents,
   measureCount,
@@ -58,6 +59,9 @@ const els = {
   authEmailLabel: $<HTMLElement>("authEmailLabel"),
   logoutBtn: $<HTMLButtonElement>("logoutBtn"),
   authStatus: $<HTMLElement>("authStatus"),
+  statsPanel: $<HTMLElement>("statsPanel"),
+  statsBody: $<HTMLElement>("statsBody"),
+  statsStatus: $<HTMLElement>("statsStatus"),
   library: $<HTMLSelectElement>("library"),
   upload: $<HTMLInputElement>("upload"),
   uploadBtn: $<HTMLButtonElement>("uploadBtn"),
@@ -98,12 +102,14 @@ const matcher = new Matcher({
 const engine = new AudioEngine();
 const reference = new ReferenceSynth();
 const auth = new AuthClient();
+const stats = new StatsRecorder();
 
 let score: Score | null = null;
 let scheduler: Scheduler | null = null;
 let gating: GatingController | null = null;
 let lastFrameAt = 0;
 let prevStepIndex = -1;
+let currentPieceId: number | null = null; // the loaded piece (for stats sessions)
 
 function currentNote(): ScoreNote | null {
   if (!score || !scheduler) return null;
@@ -224,16 +230,24 @@ els.play.addEventListener("click", async () => {
   // Gating needs the mic: Play is a user gesture, so we can start it here
   // (mobile-safe audio init). If it fails, don't strand the player on a parked
   // playhead — report and bail.
-  if (selectedMode() !== "off" && !engine.running) {
+  const mode = selectedMode();
+  if (mode !== "off" && !engine.running) {
     const ok = await startMic();
     if (!ok) return;
   }
   scheduler.play();
+  // Begin recording a stats session for a gated, signed-in run. The isActive
+  // guard means resuming after Pause continues the same session, not a new one.
+  if (mode !== "off" && auth.isAuthed && !stats.isActive) {
+    const meta = sessionMeta(mode);
+    if (meta) stats.begin(meta, performance.now());
+  }
   playReferenceForCurrent(); // sound the starting note (play() doesn't re-seek it)
   setPlayLabel();
 });
 
 els.stop.addEventListener("click", () => {
+  void flushSession(); // persist the run that just ended (no-op if too short)
   scheduler?.stop(); // seeks to the section start (fires onStep)
   gating?.reset();
   reference.cancel(); // silence any tone + drop its mute window
@@ -267,6 +281,7 @@ els.bb.addEventListener("change", () => {
 // colouring so the next attempt starts clean.
 document.querySelectorAll<HTMLInputElement>('input[name="gate"]').forEach((r) =>
   r.addEventListener("change", () => {
+    void flushSession(); // the run under the previous mode ends here
     const mode = selectedMode();
     gating?.setMode(mode);
     scheduler?.setGated(mode !== "off");
@@ -353,6 +368,7 @@ async function startMic(): Promise<boolean> {
 }
 
 async function stopMic(): Promise<void> {
+  void flushSession(); // stopping the mic ends the practice run
   await engine.stop();
   els.mic.textContent = "Start mic";
   els.mic.classList.remove("stop");
@@ -405,6 +421,7 @@ function setupScheduling(loaded: Score): void {
       onEnd: () => {
         setPlayLabel();
         els.status.textContent = "Reached the end. Press Play to replay from the top.";
+        void flushSession(); // reached the end → the run is complete; save it
       },
     });
 
@@ -420,7 +437,11 @@ function setupScheduling(loaded: Score): void {
         // Colouring of the replayed stretch is cleared by onStep on the backward
         // jump, so here we only need to move the playhead.
         rewindTo: (target) => scheduler?.gateRewindTo(target),
-        onState: (index, state) => renderer.colorNote(index, STATE_COLOR[state]),
+        onState: (index, state) => {
+          renderer.colorNote(index, STATE_COLOR[state]);
+          if (state === "hit") stats.recordClear(index); // note cleared
+        },
+        onMiss: (index) => stats.recordMiss(index), // one wrong-note episode
       },
       { mode: selectedMode(), minMissMs: MIN_MISS_MS },
     );
@@ -443,6 +464,7 @@ function errMsg(err: unknown): string {
 /** Fetch a piece's MusicXML and (re)build the practice loop around it. */
 async function loadPiece(id: number): Promise<void> {
   try {
+    void flushSession(); // persist any in-progress run before swapping pieces
     scheduler?.stop(); // halt any running playhead before swapping scores
     els.libStatus.textContent = "Loading…";
     const res = await auth.authedFetch(`/api/pieces/${id}/musicxml`);
@@ -452,6 +474,7 @@ async function loadPiece(id: number): Promise<void> {
     const xml = await res.text();
     const loaded = await renderer.load(xml);
     setupScheduling(loaded);
+    currentPieceId = id;
     const meta = library.find((p) => p.id === id);
     els.libStatus.textContent = meta
       ? `Loaded “${meta.title}” — ${meta.measureCount} bar(s), ${meta.source}.`
@@ -536,12 +559,19 @@ els.follow.addEventListener("change", () => {
 });
 
 // --- Account (M6a) ---------------------------------------------------------
-/** Swap the Account panel between the sign-in form and the signed-in view. */
+/** Swap the Account panel between the sign-in form and the signed-in view, and
+ *  show/refresh the stats dashboard (which only exists for a signed-in user). */
 function renderAuth(user: AuthUser | null): void {
   const authed = user !== null;
   els.authForm.hidden = authed;
   els.authUser.hidden = !authed;
-  if (user) els.authEmailLabel.textContent = user.email;
+  els.statsPanel.hidden = !authed;
+  if (user) {
+    els.authEmailLabel.textContent = user.email;
+    void refreshStats();
+  } else {
+    els.statsBody.innerHTML = "";
+  }
 }
 
 /** Run login or signup, then refresh the library so ownership takes effect. */
@@ -573,11 +603,140 @@ async function doAuth(kind: "login" | "signup"): Promise<void> {
 els.loginBtn.addEventListener("click", () => void doAuth("login"));
 els.signupBtn.addEventListener("click", () => void doAuth("signup"));
 els.logoutBtn.addEventListener("click", () => {
+  stats.cancel(); // can't persist without an account — drop the in-progress run
   auth.logout();
   els.authStatus.textContent = "Signed out. Practising anonymously.";
   void refreshLibrary();
 });
 auth.onChange(renderAuth);
+
+// --- Stats / sessions (M6b) ------------------------------------------------
+/** Build the metadata for a stats session, or null if it can't be recorded. */
+function sessionMeta(mode: GatingMode): SessionMeta | null {
+  if (mode === "off" || currentPieceId === null) return null;
+  return {
+    pieceId: currentPieceId,
+    tempoBpm: Number(els.tempo.value),
+    gatingMode: mode, // already narrowed to "hold" | "rewind" by the guard above
+    toleranceCents: Number(els.tol.value),
+    bbTranspose: els.bb.checked,
+  };
+}
+
+/** Sign off the in-progress run (if any) and persist it. Safe to call anytime. */
+async function flushSession(): Promise<void> {
+  const payload = stats.finish(performance.now());
+  if (!payload || !auth.isAuthed) return; // nothing to save, or no account
+  try {
+    const res = await auth.authedFetch("/api/sessions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (res.status === 401) return handleAuthExpired();
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    els.statsStatus.textContent = `Saved: ${payload.accuracyPct.toFixed(0)}% accuracy · streak ${payload.longestStreak} · ${payload.totalNotes} notes.`;
+    await refreshStats();
+  } catch (err) {
+    els.statsStatus.textContent = `Could not save session: ${errMsg(err)}`;
+  }
+}
+
+/** A 401 means the stored token expired/invalidated — surface it, go anonymous. */
+function handleAuthExpired(): void {
+  stats.cancel();
+  auth.logout();
+  els.authStatus.textContent = "Your session expired — please sign in again.";
+}
+
+interface SessionMetaOut {
+  id: number;
+  pieceId: number;
+  pieceTitle: string | null;
+  startedAt: string;
+  tempoBpm: number;
+  gatingMode: string;
+  accuracyPct: number;
+  longestStreak: number;
+  durationSec: number;
+  totalNotes: number;
+}
+
+/** Pull the signed-in user's session history and render the dashboard. */
+async function refreshStats(): Promise<void> {
+  if (!auth.isAuthed) return;
+  try {
+    const res = await auth.authedFetch("/api/sessions");
+    if (res.status === 401) return handleAuthExpired();
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    renderStats((await res.json()) as SessionMetaOut[]);
+  } catch (err) {
+    els.statsBody.innerHTML = "";
+    els.statsStatus.textContent = `Could not load stats: ${errMsg(err)}`;
+  }
+}
+
+function fmtDate(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString();
+}
+
+/** Render recent sessions + per-piece bests into the dashboard panel. */
+function renderStats(sessions: SessionMetaOut[]): void {
+  if (sessions.length === 0) {
+    els.statsBody.innerHTML =
+      '<p class="hint" style="margin:0">No saved sessions yet. Practise with Hold or Rewind gating and your run is saved when you Stop or reach the end.</p>';
+    els.statsStatus.textContent = "";
+    return;
+  }
+
+  // Per-piece bests (best accuracy + longest streak across that piece).
+  const bests = new Map<number, { title: string; acc: number; streak: number }>();
+  for (const s of sessions) {
+    const title = s.pieceTitle ?? "(removed piece)";
+    const b = bests.get(s.pieceId);
+    if (!b) {
+      bests.set(s.pieceId, { title, acc: s.accuracyPct, streak: s.longestStreak });
+    } else {
+      b.acc = Math.max(b.acc, s.accuracyPct);
+      b.streak = Math.max(b.streak, s.longestStreak);
+    }
+  }
+
+  const esc = (s: string) =>
+    s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`); // titles are user-supplied
+
+  const bestRows = [...bests.values()]
+    .map(
+      (b) =>
+        `<tr><td>${esc(b.title)}</td><td>${b.acc.toFixed(0)}%</td><td>${b.streak}</td></tr>`,
+    )
+    .join("");
+
+  const recent = sessions.slice(0, 8);
+  const recentRows = recent
+    .map(
+      (s) =>
+        `<tr><td>${esc(s.pieceTitle ?? "(removed piece)")}</td><td>${s.accuracyPct.toFixed(
+          0,
+        )}%</td><td>${s.longestStreak}</td><td>${s.gatingMode}</td><td>${
+          s.totalNotes
+        }</td><td>${fmtDate(s.startedAt)}</td></tr>`,
+    )
+    .join("");
+
+  els.statsBody.innerHTML = `
+    <h3 class="statsH">Best per piece</h3>
+    <table class="stats">
+      <thead><tr><th>Piece</th><th>Best accuracy</th><th>Best streak</th></tr></thead>
+      <tbody>${bestRows}</tbody>
+    </table>
+    <h3 class="statsH">Recent sessions</h3>
+    <table class="stats">
+      <thead><tr><th>Piece</th><th>Accuracy</th><th>Streak</th><th>Mode</th><th>Notes</th><th>When</th></tr></thead>
+      <tbody>${recentRows}</tbody>
+    </table>`;
+}
 
 // --- Boot -----------------------------------------------------------------
 renderer.setFollowCursor(els.follow.checked); // honour the checkbox's initial state

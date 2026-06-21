@@ -102,6 +102,19 @@
       .status { color: var(--muted); font-size: 0.85rem; min-height: 1.2em; }
       .hint { color: var(--muted); font-size: 0.8rem; }
       code { background: #232a35; padding: 1px 5px; border-radius: 4px; }
+
+      .statsH { font-size: 0.8rem; margin: 8px 0 6px; color: var(--ink); }
+      table.stats {
+        width: 100%; border-collapse: collapse;
+        font-size: 0.85rem; margin: 4px 0 14px;
+      }
+      table.stats th, table.stats td {
+        text-align: left; padding: 6px 10px; border-bottom: 1px solid #2a313d;
+      }
+      table.stats th {
+        color: var(--muted); font-weight: 600;
+        text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.05em;
+      }
     </style>
   </head>
   <body>
@@ -287,6 +300,12 @@
           </div>
         </div>
         <div id="verdict" class="verdict idle" style="margin-top:8px">—</div>
+      </div>
+
+      <div class="panel" id="statsPanel" hidden>
+        <h2>Practice stats</h2>
+        <div id="statsBody"></div>
+        <p id="statsStatus" class="hint" style="margin:6px 0 0"></p>
       </div>
 
       <p class="hint">

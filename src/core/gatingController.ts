@@ -34,6 +34,12 @@ export interface GatingCallbacks {
   rewindTo: (index: number) => void;
   /** Report a feedback state for `index` (only fires on change). */
   onState: (index: number, state: NoteState) => void;
+  /**
+   * Fires once per debounced wrong-note episode on `index`. Unlike `onState`
+   * (which dedups, so it shows at most one "miss" per note), this counts each
+   * distinct attempt — the signal `statsRecorder` needs for per-note accuracy.
+   */
+  onMiss?: (index: number) => void;
 }
 
 export class GatingController {
@@ -43,6 +49,8 @@ export class GatingController {
   private settled = false;
   /** Timestamp the current wrong-pitch episode began (0 = none in progress). */
   private missSinceMs = 0;
+  /** Whether the current wrong-pitch episode has already been counted (onMiss). */
+  private missReported = false;
 
   constructor(
     private getNote: () => ScoreNote | null,
@@ -63,6 +71,7 @@ export class GatingController {
       this.lastState = null;
       this.settled = false;
       this.missSinceMs = 0;
+      this.missReported = false;
       this.emit(note.index, "current");
     }
 
@@ -79,6 +88,10 @@ export class GatingController {
       case "miss": {
         if (this.missSinceMs === 0) this.missSinceMs = nowMs;
         if (nowMs - this.missSinceMs < this.config.minMissMs) break; // debounce transients
+        if (!this.missReported) {
+          this.missReported = true; // count this episode once, not every frame
+          this.cb.onMiss?.(note.index);
+        }
         this.emit(note.index, "miss");
         if (this.config.mode === "rewind") {
           const target = this.measureStartIndex(note.index);
@@ -93,7 +106,9 @@ export class GatingController {
 
       case "holding": // right pitch, not yet sustained
       case "idle": // silence / no confident pitch
-        this.missSinceMs = 0; // not a wrong note — end any miss episode
+        // Not a wrong note — end any miss episode so the next one counts afresh.
+        this.missSinceMs = 0;
+        this.missReported = false;
         break;
     }
   }
@@ -109,6 +124,7 @@ export class GatingController {
     this.lastState = null;
     this.settled = false;
     this.missSinceMs = 0;
+    this.missReported = false;
   }
 
   private emit(index: number, state: NoteState): void {

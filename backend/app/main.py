@@ -12,6 +12,7 @@ Run: uvicorn app.main:app --reload --port 8000   (from the backend/ dir)
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from datetime import datetime
 
 from fastapi import Depends, FastAPI, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel
@@ -26,7 +27,10 @@ from .auth import (
     verify_password,
 )
 from .db import Base, SessionLocal, engine, get_db
-from .models import Piece, User
+# `Session` (the ORM session type) is already bound above; alias the practice-
+# session model to avoid the name clash.
+from .models import MissEvent, Piece, User
+from .models import Session as PracticeSession
 from .musicxml import InvalidMusicXML, parse_and_normalize
 from .seed import seed_bundled_library
 from .storage import read_musicxml, save_musicxml
@@ -201,3 +205,111 @@ async def upload_piece(
     db.commit()
     db.refresh(piece)
     return _to_out(piece)
+
+
+# --- Stats / sessions (M6b) ------------------------------------------------
+# Per NFR-2, only these derived numbers reach the backend — never raw audio.
+class MissEventIn(BaseModel):
+    noteIndex: int
+    count: int
+
+
+class SessionIn(BaseModel):
+    pieceId: int
+    tempoBpm: int
+    gatingMode: str  # hold | rewind (off-mode runs aren't recorded)
+    toleranceCents: int
+    bbTranspose: bool
+    accuracyPct: float
+    longestStreak: int
+    durationSec: int
+    cleanNotes: int
+    totalNotes: int
+    totalMisses: int
+    missEvents: list[MissEventIn] = []
+
+
+class SessionOut(BaseModel):
+    id: int
+    pieceId: int
+    pieceTitle: str | None
+    startedAt: datetime
+    tempoBpm: int
+    gatingMode: str
+    accuracyPct: float
+    longestStreak: int
+    durationSec: int
+    totalNotes: int
+
+
+def _session_out(row: PracticeSession, piece_title: str | None) -> SessionOut:
+    return SessionOut(
+        id=row.id,
+        pieceId=row.piece_id,
+        pieceTitle=piece_title,
+        startedAt=row.started_at,
+        tempoBpm=row.tempo_bpm,
+        gatingMode=row.gating_mode,
+        accuracyPct=row.accuracy_pct,
+        longestStreak=row.longest_streak,
+        durationSec=row.duration_sec,
+        totalNotes=row.total_notes,
+    )
+
+
+@app.post("/api/sessions", response_model=SessionOut, status_code=201)
+def create_session(
+    body: SessionIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> SessionOut:
+    if body.gatingMode not in ("hold", "rewind"):
+        raise HTTPException(status_code=422, detail="gatingMode must be hold or rewind")
+    if body.totalNotes <= 0:
+        raise HTTPException(
+            status_code=422, detail="A session must include at least one cleared note"
+        )
+    row = PracticeSession(
+        user_id=user.id,
+        piece_id=body.pieceId,
+        tempo_bpm=body.tempoBpm,
+        gating_mode=body.gatingMode,
+        tolerance_cents=body.toleranceCents,
+        bb_transpose=body.bbTranspose,
+        accuracy_pct=body.accuracyPct,
+        longest_streak=body.longestStreak,
+        duration_sec=body.durationSec,
+        clean_notes=body.cleanNotes,
+        total_notes=body.totalNotes,
+        total_misses=body.totalMisses,
+        miss_events=[
+            MissEvent(note_index=m.noteIndex, count=m.count) for m in body.missEvents
+        ],
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    title = db.scalar(select(Piece.title).where(Piece.id == row.piece_id))
+    return _session_out(row, title)
+
+
+@app.get("/api/sessions", response_model=list[SessionOut])
+def list_sessions(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> list[SessionOut]:
+    rows = db.scalars(
+        select(PracticeSession)
+        .where(PracticeSession.user_id == user.id)
+        .order_by(PracticeSession.started_at.desc())
+        .limit(100)
+    ).all()
+    # Resolve piece titles in one query (soft ref — a since-deleted piece → None).
+    piece_ids = {r.piece_id for r in rows}
+    titles: dict[int, str] = {}
+    if piece_ids:
+        for pid, title in db.execute(
+            select(Piece.id, Piece.title).where(Piece.id.in_(piece_ids))
+        ).all():
+            titles[pid] = title
+    return [_session_out(r, titles.get(r.piece_id)) for r in rows]
