@@ -1,7 +1,7 @@
 # Trumpet Trainer
 
 > A browser-based sheet-music practice tool that **gates your progress on correct pitch**.
-> The playhead won't advance until you actually play the right note — enforced, focused
+> The playhead won't advance until you actually play the right note
 > practice instead of passive play-along.
 
 Load a score, pick a section/tempo/gating mode, and play into your mic. Trumpet Trainer
@@ -17,16 +17,16 @@ happens on-device; raw mic audio never leaves the browser.
 
 ## Why it's interesting (the engineering)
 
-This is a **client-heavy SPA with a small Python backend**. The hard part — real-time
-pitch detection and pitch-gated playback — runs entirely in the browser; the backend only
+This is a **client-heavy SPA with a small Python backend**. Real-time
+pitch detection and pitch-gated playback runs entirely in the browser; the backend only
 handles things a browser can't (accounts, storage, the bundled library, OMR, stats).
 
 - **Real-time monophonic pitch detection** via a hand-written **YIN** estimator running
   in an **AudioWorklet** (off the main thread), posting `{frequency, clarity}` rather than
-  raw audio frames — keeps mic-to-feedback latency low and the render thread free.
+  raw audio frames, this keeps mic-to-feedback latency low and the render thread free.
 - **"Gate the clock" playback model.** The playhead *parks* on each pitched note;
   advancement is hit-driven, not time-driven. Tempo only paces rests and reference audio.
-  This deliberately avoids strict-rhythm grading (a non-goal) and the latency sensitivity
+  This deliberately avoids strict-rhythm grading and the latency sensitivity
   that a timed-deadline model would carry.
 - **Single, well-defined transpose point.** Bb→concert transposition is applied at exactly
   one place in the `matcher` (default ON for trumpet); the note model always stores
@@ -34,8 +34,7 @@ handles things a browser can't (accounts, storage, the bundled library, OMR, sta
   with a sustain debounce to reject attack transients.
 - **Framework-agnostic core.** The audio/render engine is plain TypeScript modules
   (`noteModel`, `audioEngine`, `pitchDetector`, `matcher`, `gatingController`, `scheduler`,
-  `renderer`, `statsRecorder`) with separated responsibilities — no UI framework in the
-  hot path.
+  `renderer`, `statsRecorder`) with separated responsibilities.
 - **Privacy as a hard constraint.** No raw mic audio is ever uploaded (NFR-2). The backend
   only ever sees MusicXML, score *images* (for OMR), and *derived* stats.
 - **OMR with a human in the loop.** PDF/image scans go through Audiveris asynchronously;
