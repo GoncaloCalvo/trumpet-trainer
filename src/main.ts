@@ -66,6 +66,13 @@ const els = {
   upload: $<HTMLInputElement>("upload"),
   uploadBtn: $<HTMLButtonElement>("uploadBtn"),
   libStatus: $<HTMLElement>("libStatus"),
+  omrPanel: $<HTMLElement>("omrPanel"),
+  omrFile: $<HTMLInputElement>("omrFile"),
+  omrBtn: $<HTMLButtonElement>("omrBtn"),
+  omrStatus: $<HTMLElement>("omrStatus"),
+  omrReview: $<HTMLElement>("omrReview"),
+  omrConfirm: $<HTMLButtonElement>("omrConfirm"),
+  omrDiscard: $<HTMLButtonElement>("omrDiscard"),
   play: $<HTMLButtonElement>("play"),
   stop: $<HTMLButtonElement>("stop"),
   next: $<HTMLButtonElement>("next"),
@@ -110,6 +117,7 @@ let gating: GatingController | null = null;
 let lastFrameAt = 0;
 let prevStepIndex = -1;
 let currentPieceId: number | null = null; // the loaded piece (for stats sessions)
+let omrJobId: number | null = null; // the OMR scan currently being previewed (M7)
 
 function currentNote(): ScoreNote | null {
   if (!score || !scheduler) return null;
@@ -554,6 +562,161 @@ els.library.addEventListener("change", () => {
 });
 els.uploadBtn.addEventListener("click", () => void uploadPiece());
 
+// --- OMR: scan a PDF/image (M7, F-3 / §6.5) -------------------------------
+// Async on the backend (Audiveris is slow): upload → poll → preview → confirm.
+// OMR results are UNVERIFIED, so they're previewed and confirmed before they
+// become a practice-able library piece. Auth-gated (the panel only shows when
+// signed in), so every fetch here carries the bearer token.
+const OMR_POLL_MS = 2000;
+const OMR_MAX_POLLS = 180; // ~6 min ceiling before we give up polling.
+
+interface OmrJobOut {
+  id: number;
+  status: "queued" | "running" | "done" | "error";
+  sourceFilename: string;
+  error: string | null;
+  title: string | null;
+  measureCount: number | null;
+}
+
+/** Clear the confirm/discard banner and forget the pending scan. */
+function resetOmrReview(): void {
+  omrJobId = null;
+  els.omrReview.hidden = true;
+  els.omrConfirm.disabled = els.omrDiscard.disabled = false;
+}
+
+/** Upload a PDF/image to OMR, then poll the resulting job to completion. */
+async function scanScore(): Promise<void> {
+  const file = els.omrFile.files?.[0];
+  if (!file) {
+    els.omrStatus.textContent = "Pick a PDF or image to scan first.";
+    return;
+  }
+  resetOmrReview();
+  els.omrBtn.disabled = true;
+  els.omrStatus.textContent = `Uploading “${file.name}”…`;
+  try {
+    const body = new FormData();
+    body.append("file", file);
+    const res = await auth.authedFetch("/api/omr/jobs", { method: "POST", body });
+    if (res.status === 401) return handleAuthExpired();
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => null)) as { detail?: string } | null;
+      throw new Error(payload?.detail ?? `HTTP ${res.status}`);
+    }
+    const job = (await res.json()) as OmrJobOut;
+    els.omrFile.value = "";
+    els.omrStatus.textContent =
+      "Scan queued — recognising notation, this can take a minute…";
+    void pollOmrJob(job.id);
+  } catch (err) {
+    els.omrStatus.textContent = `Scan rejected: ${errMsg(err)}`;
+    els.omrBtn.disabled = false;
+  }
+}
+
+/** Poll an OMR job until it finishes, then load the preview (or report error). */
+async function pollOmrJob(jobId: number, attempt = 0): Promise<void> {
+  try {
+    const res = await auth.authedFetch(`/api/omr/jobs/${jobId}`);
+    if (res.status === 401) return handleAuthExpired();
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const job = (await res.json()) as OmrJobOut;
+    if (job.status === "done") return void loadOmrPreview(jobId, job);
+    if (job.status === "error") {
+      els.omrStatus.textContent = `Scan failed: ${job.error ?? "unknown error"}`;
+      els.omrBtn.disabled = false;
+      return;
+    }
+    if (attempt >= OMR_MAX_POLLS) {
+      els.omrStatus.textContent = "Scan is taking too long — please try again.";
+      els.omrBtn.disabled = false;
+      return;
+    }
+    els.omrStatus.textContent = `Scanning “${job.sourceFilename}”… (${job.status})`;
+    window.setTimeout(() => void pollOmrJob(jobId, attempt + 1), OMR_POLL_MS);
+  } catch (err) {
+    els.omrStatus.textContent = `Could not check scan status: ${errMsg(err)}`;
+    els.omrBtn.disabled = false;
+  }
+}
+
+/** Render the OMR result for review. It is NOT a saved piece yet (currentPieceId
+ *  stays null, so practice runs aren't recorded) until the user confirms. */
+async function loadOmrPreview(jobId: number, job: OmrJobOut): Promise<void> {
+  try {
+    void flushSession(); // persist any prior run before swapping the score out
+    scheduler?.stop();
+    els.omrStatus.textContent = "Loading scan preview…";
+    const res = await auth.authedFetch(`/api/omr/jobs/${jobId}/musicxml`);
+    if (res.status === 401) return handleAuthExpired();
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const xml = await res.text();
+    const loaded = await renderer.load(xml);
+    setupScheduling(loaded);
+    currentPieceId = null; // unverified — runs against a preview aren't recorded
+    omrJobId = jobId;
+    els.omrReview.hidden = false;
+    els.omrBtn.disabled = false;
+    const bars = job.measureCount ?? 0;
+    els.omrStatus.textContent = `Preview of “${
+      job.title ?? "scanned score"
+    }” (${bars} bar(s)) — unverified. Confirm to add it, or discard.`;
+    els.libStatus.textContent =
+      "Previewing an unverified scan — confirm or discard it below.";
+  } catch (err) {
+    els.omrStatus.textContent = `Could not load preview: ${errMsg(err)}`;
+    els.omrBtn.disabled = false;
+  }
+}
+
+/** Confirm the previewed scan → it becomes an owned, practice-able piece. */
+async function confirmOmr(): Promise<void> {
+  if (omrJobId === null) return;
+  const jobId = omrJobId;
+  els.omrConfirm.disabled = els.omrDiscard.disabled = true;
+  els.omrStatus.textContent = "Adding to your library…";
+  try {
+    const res = await auth.authedFetch(`/api/omr/jobs/${jobId}/confirm`, {
+      method: "POST",
+    });
+    if (res.status === 401) return handleAuthExpired();
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const piece = (await res.json()) as PieceMeta;
+    resetOmrReview();
+    await refreshLibrary({ select: piece.id }); // loads it normally (sets pieceId)
+    els.omrStatus.textContent = `Added “${piece.title}” to your library and loaded it.`;
+  } catch (err) {
+    els.omrStatus.textContent = `Could not confirm: ${errMsg(err)}`;
+    els.omrConfirm.disabled = els.omrDiscard.disabled = false;
+  }
+}
+
+/** Discard the previewed scan (deletes the job + its blob) and reload a piece. */
+async function discardOmr(): Promise<void> {
+  if (omrJobId === null) return;
+  const jobId = omrJobId;
+  els.omrConfirm.disabled = els.omrDiscard.disabled = true;
+  els.omrStatus.textContent = "Discarding…";
+  try {
+    const res = await auth.authedFetch(`/api/omr/jobs/${jobId}`, { method: "DELETE" });
+    if (res.status === 401) return handleAuthExpired();
+    if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
+    resetOmrReview();
+    els.omrStatus.textContent = "Scan discarded.";
+    // The preview swapped the rendered score out — return to a real library piece.
+    if (library.length > 0) await loadPiece(Number(els.library.value));
+  } catch (err) {
+    els.omrStatus.textContent = `Could not discard: ${errMsg(err)}`;
+    els.omrConfirm.disabled = els.omrDiscard.disabled = false;
+  }
+}
+
+els.omrBtn.addEventListener("click", () => void scanScore());
+els.omrConfirm.addEventListener("click", () => void confirmOmr());
+els.omrDiscard.addEventListener("click", () => void discardOmr());
+
 els.follow.addEventListener("change", () => {
   renderer.setFollowCursor(els.follow.checked);
 });
@@ -566,11 +729,14 @@ function renderAuth(user: AuthUser | null): void {
   els.authForm.hidden = authed;
   els.authUser.hidden = !authed;
   els.statsPanel.hidden = !authed;
+  // OMR requires an account (locked with the user) — only offer it when signed in.
+  els.omrPanel.hidden = !authed;
   if (user) {
     els.authEmailLabel.textContent = user.email;
     void refreshStats();
   } else {
     els.statsBody.innerHTML = "";
+    resetOmrReview(); // any pending preview belongs to the signed-out account
   }
 }
 

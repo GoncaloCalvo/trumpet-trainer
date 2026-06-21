@@ -28,3 +28,9 @@ def read_musicxml(ref: str) -> str | None:
     if not path.is_file():
         return None
     return path.read_text(encoding="utf-8")
+
+
+def delete_musicxml(ref: str) -> None:
+    """Delete a stored blob by ref (no-op if already gone). Used when an OMR
+    job is discarded — a confirmed job's blob is kept and adopted by the Piece."""
+    (PIECES_DIR / ref).unlink(missing_ok=True)

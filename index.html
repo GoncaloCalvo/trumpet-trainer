@@ -178,6 +178,30 @@
         </p>
       </div>
 
+      <div class="panel" id="omrPanel" hidden>
+        <h2>Scan a score (PDF / image)</h2>
+        <div class="row">
+          <span>
+            <label for="omrFile">Sheet-music PDF or photo (.pdf / .png / .jpg / .tif)</label><br />
+            <input
+              type="file"
+              id="omrFile"
+              accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp"
+            />
+            <button id="omrBtn" class="ghost">Scan</button>
+          </span>
+        </div>
+        <p id="omrStatus" class="hint" style="margin:10px 0 0">
+          Optical music recognition (OMR) turns sheet music into notation. Results
+          are <b>unverified</b> — preview and confirm before practicing. Clean
+          engraved scores work best; handwritten or low-res scans may fail.
+        </p>
+        <div id="omrReview" class="row" hidden style="margin-top:10px">
+          <button id="omrConfirm">✓ Confirm &amp; add to library</button>
+          <button id="omrDiscard" class="ghost">✕ Discard</button>
+        </div>
+      </div>
+
       <div class="panel">
         <div id="score">Loading score…</div>
       </div>

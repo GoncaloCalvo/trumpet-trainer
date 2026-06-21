@@ -13,8 +13,17 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import datetime
+from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, HTTPException, Response, UploadFile
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    File,
+    HTTPException,
+    Response,
+    UploadFile,
+)
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -29,11 +38,12 @@ from .auth import (
 from .db import Base, SessionLocal, engine, get_db
 # `Session` (the ORM session type) is already bound above; alias the practice-
 # session model to avoid the name clash.
-from .models import MissEvent, Piece, User
+from .models import MissEvent, OmrJob, Piece, User
 from .models import Session as PracticeSession
 from .musicxml import InvalidMusicXML, parse_and_normalize
+from .omr import ALLOWED_OMR_SUFFIXES, OmrError, recognize
 from .seed import seed_bundled_library
-from .storage import read_musicxml, save_musicxml
+from .storage import delete_musicxml, read_musicxml, save_musicxml
 
 
 @asynccontextmanager
@@ -48,7 +58,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Trumpet Trainer API", version="0.5.0", lifespan=lifespan)
+app = FastAPI(title="Trumpet Trainer API", version="0.6.0", lifespan=lifespan)
 
 # No CORS middleware: the Vite dev server proxies /api -> this app, so the
 # browser sees one origin. If the frontend is ever served from a different
@@ -313,3 +323,174 @@ def list_sessions(
         ).all():
             titles[pid] = title
     return [_session_out(r, titles.get(r.piece_id)) for r in rows]
+
+
+# --- OMR (M7) --------------------------------------------------------------
+# Scan a PDF/image into MusicXML (F-3, MDD §6.5). OMR is slow (Audiveris is a
+# Java subprocess), so the upload returns immediately with a queued job the
+# client polls. The result is UNVERIFIED — it stays on the job until the user
+# previews and confirms it; only then does it become a practice-able Piece.
+# Requires auth (locked with the user): resource-intensive + F-24 ties scans to
+# the account. Per NFR-2 only score *images* reach this — never audio.
+MAX_OMR_BYTES = 20 * 1024 * 1024  # 20 MB — a generous ceiling for a page scan.
+
+
+class OmrJobOut(BaseModel):
+    id: int
+    status: str  # queued | running | done | error
+    sourceFilename: str
+    error: str | None = None
+    title: str | None = None
+    measureCount: int | None = None
+
+
+def _omr_out(job: OmrJob) -> OmrJobOut:
+    return OmrJobOut(
+        id=job.id,
+        status=job.status,
+        sourceFilename=job.source_filename,
+        error=job.error_message,
+        title=job.title,
+        measureCount=job.measure_count if job.status == "done" else None,
+    )
+
+
+def _process_omr_job(job_id: int, data: bytes, filename: str) -> None:
+    """Background worker: run OMR, then store the validated result on the job.
+
+    Runs after the response is sent, on its own DB session (the request's
+    session is long closed). Every failure path lands the job in `error` with a
+    user-facing message — this must never raise out of the background task.
+    """
+    db = SessionLocal()
+    try:
+        job = db.get(OmrJob, job_id)
+        if job is None:  # discarded before the worker picked it up
+            return
+        job.status = "running"
+        db.commit()
+        try:
+            parsed = recognize(data, filename)
+        except OmrError as exc:  # includes OmrEngineUnavailable
+            job.status = "error"
+            job.error_message = str(exc)
+            db.commit()
+            return
+        except Exception as exc:  # defensive: never leave a job stuck "running"
+            job.status = "error"
+            job.error_message = f"OMR failed unexpectedly: {exc}"
+            db.commit()
+            return
+        job.musicxml_ref = save_musicxml(parsed.normalized_xml)
+        job.title = parsed.title
+        job.measure_count = parsed.measure_count
+        job.status = "done"
+        db.commit()
+    finally:
+        db.close()
+
+
+def _owned_job(job_id: int, db: Session, user: User) -> OmrJob:
+    job = db.get(OmrJob, job_id)
+    # 404 (not 403) for someone else's job so we don't confirm it exists.
+    if job is None or job.user_id != user.id:
+        raise HTTPException(status_code=404, detail="OMR job not found")
+    return job
+
+
+@app.post("/api/omr/jobs", response_model=OmrJobOut, status_code=202)
+async def create_omr_job(
+    background: BackgroundTasks,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> OmrJobOut:
+    filename = file.filename or "scan"
+    suffix = Path(filename).suffix.lower()
+    if suffix not in ALLOWED_OMR_SUFFIXES:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Unsupported file type '{suffix}'. Allowed: "
+                f"{', '.join(sorted(ALLOWED_OMR_SUFFIXES))}."
+            ),
+        )
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=422, detail="Empty file")
+    if len(data) > MAX_OMR_BYTES:
+        raise HTTPException(status_code=413, detail="File too large (max 20 MB)")
+
+    job = OmrJob(user_id=user.id, status="queued", source_filename=filename)
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    # Runs after the response is sent (sync task → threadpool), so the slow
+    # Audiveris call doesn't block this request.
+    background.add_task(_process_omr_job, job.id, data, filename)
+    return _omr_out(job)
+
+
+@app.get("/api/omr/jobs/{job_id}", response_model=OmrJobOut)
+def get_omr_job(
+    job_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> OmrJobOut:
+    return _omr_out(_owned_job(job_id, db, user))
+
+
+@app.get("/api/omr/jobs/{job_id}/musicxml")
+def get_omr_job_musicxml(
+    job_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> Response:
+    job = _owned_job(job_id, db, user)
+    if job.status != "done" or job.musicxml_ref is None:
+        raise HTTPException(status_code=409, detail="OMR result not ready")
+    xml = read_musicxml(job.musicxml_ref)
+    if xml is None:
+        raise HTTPException(status_code=404, detail="Score file missing")
+    return Response(content=xml, media_type="application/vnd.recordare.musicxml+xml")
+
+
+@app.post("/api/omr/jobs/{job_id}/confirm", response_model=PieceOut, status_code=201)
+def confirm_omr_job(
+    job_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> PieceOut:
+    """Promote a confirmed OMR result into a practice-able Piece (§6.5)."""
+    job = _owned_job(job_id, db, user)
+    if job.status != "done" or job.musicxml_ref is None:
+        raise HTTPException(status_code=409, detail="OMR result not ready to confirm")
+    piece = Piece(
+        owner_id=user.id,
+        title=job.title or "Scanned score",
+        source="omr",
+        # The blob is adopted by the Piece; we drop the job row but keep the file.
+        musicxml_ref=job.musicxml_ref,
+        measure_count=job.measure_count,
+    )
+    db.add(piece)
+    db.delete(job)
+    db.commit()
+    db.refresh(piece)
+    return _to_out(piece)
+
+
+@app.delete("/api/omr/jobs/{job_id}", status_code=204)
+def discard_omr_job(
+    job_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> Response:
+    job = _owned_job(job_id, db, user)
+    # Discarding an unconfirmed result: its blob is owned by nothing else, so
+    # remove it. (Confirm adopts the blob into a Piece and never reaches here.)
+    if job.musicxml_ref is not None:
+        delete_musicxml(job.musicxml_ref)
+    db.delete(job)
+    db.commit()
+    return Response(status_code=204)

@@ -1,10 +1,11 @@
 """Persistence models.
 
-MDD §7, fully realised by M6b:
+MDD §7, fully realised by M6b (OmrJob added in M7):
     User      -> M6a (accounts)
     Piece     -> M5  (library + uploads); owner_id tied to a user in M6a
     Session   -> M6b (one finished practice run's derived stats)
     MissEvent -> M6b (per-note miss tally for "most-missed")
+    OmrJob    -> M7  (one PDF/image scan; result confirmed into a Piece)
 
 `Piece.owner_id` (nullable): null = bundled or anonymous upload; a user id once
 that user is signed in (set at upload time, see main.py).
@@ -103,3 +104,34 @@ class MissEvent(Base):
     count: Mapped[int] = mapped_column(Integer, nullable=False)
 
     session: Mapped[Session] = relationship(back_populates="miss_events")
+
+
+class OmrJob(Base):
+    """One PDF/image OMR scan (M7, F-3 / MDD §6.5).
+
+    OMR is async (Audiveris is a slow Java subprocess): the upload creates a
+    job, a background task runs the engine, and the client polls `status`.
+    Output is held HERE, not in the library, until the user confirms it —
+    OMR results are unverified (§6.5). On success `musicxml_ref`/`title` are
+    set; confirming promotes the blob into a `Piece(source="omr")` and drops
+    this row, discarding deletes both row and blob.
+
+    NFR-2: only score *images* pass through OMR — never audio.
+    """
+
+    __tablename__ = "omr_jobs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), nullable=False, index=True
+    )
+    # queued | running | done | error
+    status: Mapped[str] = mapped_column(String, nullable=False, default="queued")
+    source_filename: Mapped[str] = mapped_column(String, nullable=False)
+    # Set when status == error.
+    error_message: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Set when status == done (the validated+normalized MusicXML blob ref).
+    musicxml_ref: Mapped[str | None] = mapped_column(String, nullable=True)
+    title: Mapped[str | None] = mapped_column(String, nullable=True)
+    measure_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
