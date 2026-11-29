@@ -43,12 +43,19 @@ const SIGNAL_TIMEOUT_MS = 250; // clear "detected" display when frames go quiet
 // notehead on the ivory sheet reads the same as the tuner verdict.
 const STATE_COLOR: Record<NoteState, string> = {
   current: NOTE_DEFAULT_COLOR,
-  hit: "#6cc24a",
-  miss: "#e0533b",
+  hit: "#22c55e",
+  miss: "#ef4444",
 };
 
 // Tuner needle spans ±CENTS_RANGE; detected deviation maps onto that scale.
 const CENTS_RANGE = 50;
+
+const ICON_PLAY =
+  '<svg class="ico" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5.5v13l11-6.5-11-6.5Z" /></svg>';
+const ICON_PAUSE =
+  '<svg class="ico" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>';
+const ICON_MIC =
+  '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3" /></svg>';
 
 // --- DOM ------------------------------------------------------------------
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -61,6 +68,7 @@ const els = {
   authForm: $<HTMLDivElement>("authForm"),
   authUser: $<HTMLDivElement>("authUser"),
   authEmailLabel: $<HTMLElement>("authEmailLabel"),
+  accountChip: $<HTMLElement>("accountChip"),
   logoutBtn: $<HTMLButtonElement>("logoutBtn"),
   authStatus: $<HTMLElement>("authStatus"),
   statsPanel: $<HTMLElement>("statsPanel"),
@@ -68,10 +76,12 @@ const els = {
   statsStatus: $<HTMLElement>("statsStatus"),
   library: $<HTMLSelectElement>("library"),
   upload: $<HTMLInputElement>("upload"),
+  uploadName: $<HTMLElement>("uploadName"),
   uploadBtn: $<HTMLButtonElement>("uploadBtn"),
   libStatus: $<HTMLElement>("libStatus"),
   omrPanel: $<HTMLElement>("omrPanel"),
   omrFile: $<HTMLInputElement>("omrFile"),
+  omrFileName: $<HTMLElement>("omrFileName"),
   omrBtn: $<HTMLButtonElement>("omrBtn"),
   omrStatus: $<HTMLElement>("omrStatus"),
   omrReview: $<HTMLElement>("omrReview"),
@@ -90,6 +100,7 @@ const els = {
   bb: $<HTMLInputElement>("bb"),
   tol: $<HTMLInputElement>("tol"),
   tolVal: $<HTMLElement>("tolVal"),
+  gaugeTrack: $<HTMLElement>("gaugeTrack"),
   granularity: $<HTMLSelectElement>("granularity"),
   secStart: $<HTMLSelectElement>("secStart"),
   secEnd: $<HTMLSelectElement>("secEnd"),
@@ -219,7 +230,7 @@ function onPitch({ frequency, clarity }: PitchFrame): void {
   // the player. Skip matching so the reference can't gate itself (F-21 hard rule).
   if (lastFrameAt < reference.silentUntilMs) {
     els.verdict.className = "verdict idle";
-    els.verdict.textContent = "♪ reference…";
+    els.verdict.textContent = "ref tone…";
     return;
   }
 
@@ -227,9 +238,9 @@ function onPitch({ frequency, clarity }: PitchFrame): void {
   els.verdict.className = `verdict ${result.status}`;
   els.verdict.textContent = {
     idle: "—",
-    miss: "✗ wrong note",
-    holding: "… in tune",
-    hit: "✓ matches playhead",
+    miss: "wrong pitch",
+    holding: "holding…",
+    hit: "in tune",
   }[result.status];
   // Lock the needle green while the player is on the right pitch (holding/hit).
   els.needle.classList.toggle(
@@ -255,7 +266,19 @@ function idleSweep(): void {
 
 // --- Transport controls ---------------------------------------------------
 function setPlayLabel(): void {
-  els.play.textContent = scheduler?.isPlaying ? "⏸ Pause" : "▶ Play";
+  const playing = Boolean(scheduler?.isPlaying);
+  els.play.innerHTML = `${playing ? ICON_PAUSE : ICON_PLAY}<span>${
+    playing ? "Pause" : "Play"
+  }</span>`;
+}
+
+function setMicLabel(label: string): void {
+  els.mic.innerHTML = `${ICON_MIC}<span>${label}</span>`;
+}
+
+function updateToleranceBand(): void {
+  const pct = Math.min(100, (Number(els.tol.value) / CENTS_RANGE) * 100);
+  els.gaugeTrack.style.setProperty("--tol-pct", `${pct}%`);
 }
 
 els.play.addEventListener("click", async () => {
@@ -309,6 +332,7 @@ els.tempo.addEventListener("input", () => {
 els.tol.addEventListener("input", () => {
   matcher.config.toleranceCents = Number(els.tol.value);
   els.tolVal.textContent = els.tol.value;
+  updateToleranceBand();
 });
 
 els.bb.addEventListener("change", () => {
@@ -415,7 +439,7 @@ async function startMic(): Promise<boolean> {
     "Trumpet Trainer listens to gate the playhead. Audio is analysed on your device and never uploaded. Allow microphone access when prompted…";
   try {
     await engine.start({ frameSize: FRAME_SIZE, onPitch, onInterruption });
-    els.mic.textContent = "Stop mic";
+    setMicLabel("Stop mic");
     els.mic.classList.add("stop");
     setModeStatus(selectedMode());
     return true;
@@ -431,11 +455,11 @@ async function startMic(): Promise<boolean> {
 function onInterruption(suspended: boolean): void {
   if (!engine.running) return;
   if (suspended) {
-    els.mic.textContent = "Resume mic";
+    setMicLabel("Resume mic");
     els.status.textContent =
       "Mic paused — the browser interrupted audio. Tap Resume, or return to this tab to continue.";
   } else {
-    els.mic.textContent = "Stop mic";
+    setMicLabel("Stop mic");
     setModeStatus(selectedMode());
   }
 }
@@ -443,7 +467,7 @@ function onInterruption(suspended: boolean): void {
 async function stopMic(): Promise<void> {
   void flushSession(); // stopping the mic ends the practice run
   await engine.stop();
-  els.mic.textContent = "Start mic";
+  setMicLabel("Start mic");
   els.mic.classList.remove("stop");
   els.status.textContent = "Mic stopped. Device released.";
 }
@@ -591,10 +615,24 @@ async function refreshLibrary(
     const target = opts.select ?? library[0].id;
     els.library.value = String(target);
     if (opts.loadSelected !== false) await loadPiece(target);
+  } catch {
+    await loadOfflineFallback();
+  }
+}
+
+async function loadOfflineFallback(): Promise<void> {
+  try {
+    const res = await fetch("/scores/c-major-scale.musicxml");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const xml = await res.text();
+    const loaded = await renderer.load(xml);
+    setupScheduling(loaded);
+    currentPieceId = null;
+    els.library.innerHTML =
+      '<option value="offline">C Major Scale — 4 bars · bundled</option>';
+    els.libStatus.textContent = "Offline mode";
   } catch (err) {
-    els.libStatus.textContent = `Could not reach the library API (${errMsg(
-      err,
-    )}). Is the backend running on :8000?`;
+    els.libStatus.textContent = `Library unavailable (${errMsg(err)})`;
     els.score.textContent = "Library unavailable — start the backend, then reload.";
   }
 }
@@ -619,6 +657,7 @@ async function uploadPiece(): Promise<void> {
     }
     const piece = (await res.json()) as PieceMeta;
     els.upload.value = "";
+    els.uploadName.textContent = ".musicxml / .xml / .mxl";
     await refreshLibrary({ select: piece.id });
     els.libStatus.textContent = `Added “${piece.title}” and loaded it.`;
   } catch (err) {
@@ -678,6 +717,7 @@ async function scanScore(): Promise<void> {
     }
     const job = (await res.json()) as OmrJobOut;
     els.omrFile.value = "";
+    els.omrFileName.textContent = ".pdf / .png / .jpg / .tif";
     els.omrStatus.textContent =
       "Scan queued — recognising notation, this can take a minute…";
     void pollOmrJob(job.id);
@@ -806,6 +846,7 @@ function renderAuth(user: AuthUser | null): void {
   els.statsPanel.hidden = !authed;
   // OMR requires an account (locked with the user) — only offer it when signed in.
   els.omrPanel.hidden = !authed;
+  els.accountChip.textContent = user ? user.email : "Sign in";
   if (user) {
     els.authEmailLabel.textContent = user.email;
     void refreshStats();
@@ -986,8 +1027,40 @@ function renderStats(sessions: SessionMetaOut[]): void {
     </table>`;
 }
 
+// --- Studio file pickers & toolbar popovers --------------------------------
+els.upload.addEventListener("change", () => {
+  els.uploadName.textContent =
+    els.upload.files?.[0]?.name ?? ".musicxml / .xml / .mxl";
+});
+
+els.omrFile.addEventListener("change", () => {
+  els.omrFileName.textContent =
+    els.omrFile.files?.[0]?.name ?? ".pdf / .png / .jpg / .tif";
+});
+
+const popovers = Array.from(
+  document.querySelectorAll<HTMLDetailsElement>("details.popover"),
+);
+for (const menu of popovers) {
+  menu.addEventListener("toggle", () => {
+    if (!menu.open) return;
+    for (const other of popovers) {
+      if (other !== menu) other.open = false;
+    }
+  });
+}
+document.addEventListener("click", (ev) => {
+  const target = ev.target as Node | null;
+  for (const menu of popovers) {
+    if (menu.open && target && !menu.contains(target)) {
+      menu.open = false;
+    }
+  }
+});
+
 // --- Boot -----------------------------------------------------------------
 renderer.setFollowCursor(els.follow.checked); // honour the checkbox's initial state
+updateToleranceBand();
 requestAnimationFrame(idleSweep);
 
 async function boot(): Promise<void> {

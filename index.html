@@ -8,328 +8,768 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&family=Hanken+Grotesk:wght@400;500;600;700&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
 
     <style>
-      /* ─────────────────────────────────────────────────────────────────
-         TRUMPET CASE — a practice coach dressed like the inside of a trumpet
-         case: warm leather-dark surfaces, brass fittings, the score a lit
-         ivory sheet on the stand. Three type voices: Fraunces speaks for the
-         written music, Hanken Grotesk runs the controls, Space Mono reads out
-         what the instrument is actually doing (Hz, cents, bpm).
-         ───────────────────────────────────────────────────────────────── */
       :root {
-        --case: #1a1410; /* case exterior — deepest ground */
-        --case-2: #20180f; /* slightly lifted ground */
-        --felt: #261d14; /* panel lining */
-        --felt-2: #2e2418; /* raised felt (inputs, wells) */
-        --seam: #3a3026; /* stitching / borders */
-        --seam-2: #4a3d2c; /* brighter seam on focus/hover */
+        --bg: #0c0d10;
+        --surface: #13151a;
+        --surface-2: #1a1d24;
+        --surface-3: #22262f;
+        --border: #262a34;
+        --border-strong: #363b47;
 
-        --brass: #e8be6a; /* primary brass highlight */
-        --brass-deep: #c8962a; /* brass shadow / gradient end */
-        --brass-ink: #2a1f12; /* text on a brass fill */
+        --ink: #f3f4f6;
+        --muted: #9ca3af;
+        --faint: #6b7280;
 
-        --sheet: #f7f2e6; /* ivory score sheet */
-        --ink: #ece4d3; /* warm off-white body text */
-        --muted: #a2937b; /* tarnished/sepia secondary text */
-        --faint: #6f6353; /* tertiary / disabled */
+        --accent: #e5e7eb;
+        --accent-ink: #0c0d10;
+        --focus: #38bdf8;
 
-        --hit: #6cc24a; /* in tune / cleared note (green) */
-        --miss: #e0533b; /* wrong note (vermilion) */
-        --hold: #e0a82e; /* holding — brass-amber, on-brand */
+        --sheet: #fafaf7;
+        --hit: #22c55e;
+        --hold: #f59e0b;
+        --miss: #ef4444;
 
-        --radius: 14px;
-        --staff: repeating-linear-gradient(
-          to bottom,
-          var(--seam-2) 0 1px,
-          transparent 1px 4px
-        );
-        --serif: "Fraunces", Georgia, "Times New Roman", serif;
-        --sans: "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, sans-serif;
-        --mono: "Space Mono", ui-monospace, "SFMono-Regular", monospace;
+        --sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+        --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
+        --radius: 10px;
       }
 
       * { box-sizing: border-box; }
-      /* Author display rules (.row{display:flex}) outrank the UA [hidden]
-         rule; make hidden win so the Account/OMR toggles work. */
       [hidden] { display: none !important; }
 
-      html { -webkit-text-size-adjust: 100%; }
+      html {
+        -webkit-text-size-adjust: 100%;
+        color-scheme: dark;
+      }
+
       body {
         margin: 0;
         font-family: var(--sans);
-        font-size: 15px;
-        line-height: 1.5;
+        font-size: 14px;
+        line-height: 1.45;
         color: var(--ink);
-        background:
-          radial-gradient(120% 80% at 50% -10%, #2a2015 0%, transparent 55%),
-          var(--case);
-        background-attachment: fixed;
+        background: var(--bg);
         min-height: 100vh;
+        display: flex;
+        flex-direction: column;
       }
 
-      a { color: var(--brass); }
+      a { color: var(--focus); }
 
-      /* ── Masthead ─────────────────────────────────────────────────────── */
-      .masthead {
-        max-width: 1160px;
-        margin: 0 auto;
-        padding: 34px 24px 0;
-      }
-      .brand { display: flex; align-items: center; gap: 16px; }
-      /* Three brass pistons — the trumpet, abstracted into the logo. */
-      .valves {
+      svg.ico {
+        width: 15px;
+        height: 15px;
         flex: 0 0 auto;
-        display: inline-flex;
-        gap: 5px;
-        padding: 11px 10px;
-        border-radius: 10px;
-        background: linear-gradient(160deg, var(--brass) 0%, var(--brass-deep) 100%);
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.45),
-          0 4px 12px rgba(0, 0, 0, 0.45);
-      }
-      .valves i {
-        width: 7px;
-        height: 22px;
-        border-radius: 4px;
-        background: linear-gradient(to bottom, #fff7e3, var(--brass-ink));
-        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
-      }
-      .valves i:nth-child(2) { height: 27px; margin-top: -3px; }
-      .brand h1 {
-        font-family: var(--serif);
-        font-optical-sizing: auto;
-        font-weight: 600;
-        font-size: clamp(1.7rem, 4.5vw, 2.5rem);
-        letter-spacing: -0.01em;
-        line-height: 1;
-        margin: 0;
-      }
-      .tagline {
-        margin: 7px 0 0;
-        color: var(--muted);
-        font-size: 0.95rem;
-        max-width: 46ch;
-      }
-      /* The five-line staff rule that separates major regions. */
-      .staff-rule {
-        height: 13px;
-        margin: 22px 0 0;
-        background: var(--staff);
-        opacity: 0.7;
-        -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
-        mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+        display: inline-block;
+        vertical-align: middle;
       }
 
-      /* ── App grid ─────────────────────────────────────────────────────── */
-      .app {
-        max-width: 1160px;
+      :focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+      }
+
+      /* ── Top Studio Toolbar ───────────────────────────────────────────── */
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 30;
+        background: rgba(12, 13, 16, 0.92);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid var(--border);
+      }
+      .topbar-inner {
+        max-width: 1280px;
         margin: 0 auto;
-        padding: 24px 24px 72px;
-        display: grid;
-        grid-template-columns: 1fr;
-        gap: 18px;
-        align-items: start;
-      }
-      @media (min-width: 980px) {
-        .app { grid-template-columns: minmax(0, 1fr) 348px; }
-        .rail { position: sticky; top: 18px; }
-      }
-      .stage, .rail { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-
-      /* ── Panels ───────────────────────────────────────────────────────── */
-      .panel {
-        background: linear-gradient(180deg, var(--felt) 0%, var(--case-2) 100%);
-        border: 1px solid var(--seam);
-        border-radius: var(--radius);
-        padding: 18px 20px;
-        box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 10px 24px rgba(0, 0, 0, 0.28);
-      }
-      .panel > h2 {
+        min-height: 56px;
+        padding: 8px 20px;
         display: flex;
         align-items: center;
-        gap: 10px;
-        font-family: var(--sans);
-        font-size: 0.72rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.14em;
-        color: var(--brass);
-        margin: 0 0 14px;
-      }
-      .panel > h2::after {
-        content: "";
-        flex: 1;
-        height: 9px;
-        background: var(--staff);
-        opacity: 0.5;
+        gap: 12px;
+        flex-wrap: wrap;
       }
 
-      .row { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
-      .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-      .spacer { flex: 1 1 auto; }
-      label { font-size: 0.8rem; color: var(--muted); font-weight: 500; }
-
-      /* ── Controls ─────────────────────────────────────────────────────── */
-      button {
-        font: 600 0.92rem var(--sans);
-        color: var(--brass-ink);
-        background: linear-gradient(160deg, var(--brass) 0%, var(--brass-deep) 100%);
-        border: 0;
-        border-radius: 9px;
-        padding: 11px 18px;
-        cursor: pointer;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 2px 8px rgba(0, 0, 0, 0.3);
-        transition: transform 0.08s ease, filter 0.15s ease;
-      }
-      button:hover { filter: brightness(1.07); }
-      button:active { transform: translateY(1px); }
-      button.ghost {
-        background: var(--felt-2);
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 0.95rem;
+        font-weight: 600;
+        letter-spacing: -0.015em;
         color: var(--ink);
-        border: 1px solid var(--seam-2);
-        box-shadow: none;
+        white-space: nowrap;
       }
-      button.ghost:hover { border-color: var(--brass-deep); filter: none; background: #352a1c; }
+      .brand-mark {
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        background: var(--surface-2);
+        border: 1px solid var(--border-strong);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--ink);
+      }
+
+      .vsep {
+        width: 1px;
+        height: 20px;
+        background: var(--border);
+        flex: 0 0 auto;
+      }
+
+      .piece-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        flex: 1 1 240px;
+      }
+      .piece-bar label {
+        font-size: 0.72rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--faint);
+        white-space: nowrap;
+      }
+      .piece-bar select {
+        max-width: 340px;
+        height: 34px;
+        padding: 0 28px 0 10px;
+        font-size: 0.85rem;
+      }
+      .lib-status {
+        font-family: var(--mono);
+        font-size: 0.75rem;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 260px;
+      }
+
+      .toolbar-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-left: auto;
+      }
+
+      /* ── Popover Menus ────────────────────────────────────────────────── */
+      details.popover {
+        position: relative;
+      }
+      details.popover > summary {
+        list-style: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 34px;
+        padding: 0 11px;
+        border-radius: 7px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        color: var(--ink);
+        font-size: 0.82rem;
+        font-weight: 500;
+        cursor: pointer;
+        user-select: none;
+        transition: background 0.12s ease, border-color 0.12s ease;
+      }
+      details.popover > summary::-webkit-details-marker { display: none; }
+      details.popover > summary:hover {
+        background: var(--surface-2);
+        border-color: var(--border-strong);
+      }
+      details.popover[open] > summary {
+        background: var(--surface-3);
+        border-color: var(--border-strong);
+      }
+
+      .popover-panel {
+        position: absolute;
+        right: 0;
+        top: calc(100% + 8px);
+        z-index: 40;
+        width: min(360px, calc(100vw - 24px));
+        background: var(--surface);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius);
+        padding: 16px;
+        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+      }
+      .popover-panel.wide {
+        width: min(540px, calc(100vw - 24px));
+      }
+      .popover-section + .popover-section {
+        margin-top: 14px;
+        padding-top: 14px;
+        border-top: 1px solid var(--border);
+      }
+      .popover-title {
+        font-size: 0.72rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+        margin: 0 0 10px;
+      }
+
+      /* ── Base Controls ────────────────────────────────────────────────── */
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        height: 36px;
+        padding: 0 14px;
+        border-radius: 7px;
+        border: 1px solid transparent;
+        font: 600 0.84rem var(--sans);
+        color: var(--accent-ink);
+        background: var(--accent);
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background 0.12s ease, border-color 0.12s ease, transform 0.06s ease;
+      }
+      button:hover { background: #ffffff; }
+      button:active { transform: translateY(1px); }
+      button:disabled { opacity: 0.42; cursor: default; transform: none; }
+
+      button.ghost {
+        background: var(--surface-2);
+        color: var(--ink);
+        border-color: var(--border);
+      }
+      button.ghost:hover {
+        background: var(--surface-3);
+        border-color: var(--border-strong);
+      }
+
       button.stop {
-        background: linear-gradient(160deg, #ef6a52, var(--miss));
-        color: #2a0f0a;
+        background: rgba(239, 68, 68, 0.15);
+        color: #fca5a5;
+        border-color: rgba(239, 68, 68, 0.45);
       }
-      button:disabled { opacity: 0.45; cursor: default; filter: none; transform: none; }
+      button.stop:hover {
+        background: rgba(239, 68, 68, 0.24);
+        border-color: var(--miss);
+      }
+
+      button.sm {
+        height: 32px;
+        padding: 0 11px;
+        font-size: 0.8rem;
+      }
 
       input[type="email"],
       input[type="password"],
-      input[type="file"],
       select {
         font: inherit;
+        font-size: 0.84rem;
         color: var(--ink);
-        background: var(--felt-2);
-        border: 1px solid var(--seam-2);
-        border-radius: 9px;
-        padding: 9px 11px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        height: 36px;
+        padding: 0 10px;
         width: 100%;
-        max-width: 100%;
       }
-      input[type="file"] { padding: 7px 10px; font-size: 0.85rem; }
-      select {
-        appearance: none;
-        background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
-          linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-        background-position: calc(100% - 16px) center, calc(100% - 11px) center;
-        background-size: 5px 5px, 5px 5px;
-        background-repeat: no-repeat;
-        padding-right: 30px;
+      input[type="email"]:focus,
+      input[type="password"]:focus,
+      select:focus {
+        border-color: var(--focus);
+        outline: none;
       }
       input::placeholder { color: var(--faint); }
 
-      input[type="range"] { width: 100%; accent-color: var(--brass); vertical-align: middle; }
-      input[type="checkbox"], input[type="radio"] {
-        accent-color: var(--brass);
-        width: 17px; height: 17px;
-      }
-      :focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; border-radius: 4px; }
-
-      .toggle { display: inline-flex; align-items: center; gap: 8px; }
-      .toggle label { color: var(--ink); font-weight: 500; }
-
-      .val { font-family: var(--mono); color: var(--brass); font-weight: 700; }
-      .hint { color: var(--muted); font-size: 0.82rem; margin: 12px 0 0; }
-      .hint b { color: var(--ink); font-weight: 600; }
-      code {
-        font-family: var(--mono);
-        font-size: 0.85em;
-        background: var(--case);
-        color: var(--brass);
-        padding: 1px 6px;
-        border-radius: 5px;
+      select {
+        appearance: none;
+        background-image:
+          linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+          linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+        background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%;
+        background-size: 5px 5px, 5px 5px;
+        background-repeat: no-repeat;
+        padding-right: 28px;
       }
 
-      /* ── Score sheet — the lit ivory page on the stand ────────────────── */
-      .sheet-panel { padding: 0; overflow: hidden; }
-      #score {
-        background:
-          radial-gradient(140% 60% at 50% 0%, #ffffff 0%, var(--sheet) 60%);
-        color: #111;
-        padding: 18px 16px;
-        min-height: 220px;
-        overflow-x: auto;
-        font-family: var(--sans);
+      /* Custom file trigger wrapping hidden native <input type="file"> */
+      .file-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
       }
-
-      /* ── Transport ────────────────────────────────────────────────────── */
-      .transport-row { gap: 12px; }
-      #play { min-width: 116px; }
-      .now-playing {
-        margin: 14px 0 0;
-        padding-top: 13px;
-        border-top: 1px solid var(--seam);
-        font-size: 0.9rem;
+      .file-picker {
+        position: relative;
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 34px;
+        padding: 0 10px;
+        border-radius: 7px;
+        background: var(--surface-2);
+        border: 1px dashed var(--border-strong);
         color: var(--muted);
+        font-size: 0.8rem;
+        cursor: pointer;
+        overflow: hidden;
+      }
+      .file-picker:hover {
+        border-color: var(--muted);
+        color: var(--ink);
+      }
+      .file-picker input[type="file"] {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        cursor: pointer;
+        width: 100%;
+        height: 100%;
+      }
+      .file-picker-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      /* Pill toggle buttons wrapping real checkboxes */
+      .pill-toggle {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        cursor: pointer;
+        user-select: none;
+      }
+      .pill-toggle input {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+        pointer-events: none;
+      }
+      .pill-toggle label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 30px;
+        padding: 0 10px;
+        border-radius: 6px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--muted);
+        font-size: 0.78rem;
+        font-weight: 500;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+      }
+      .pill-toggle label::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--faint);
+        transition: background 0.12s ease, box-shadow 0.12s ease;
+      }
+      .pill-toggle input:checked + label {
+        background: var(--surface-3);
+        border-color: var(--border-strong);
+        color: var(--ink);
+      }
+      .pill-toggle input:checked + label::before {
+        background: var(--focus);
+        box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+      }
+      .pill-toggle input:focus-visible + label {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+      }
+
+      /* Segmented 3-way hardware switch wrapping radio buttons */
+      .segmented {
+        display: inline-flex;
+        padding: 2px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 7px;
+      }
+      .segmented-item {
+        position: relative;
+      }
+      .segmented-item input[type="radio"] {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+        pointer-events: none;
+      }
+      .segmented-item label {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 28px;
+        padding: 0 11px;
+        border-radius: 5px;
+        font-size: 0.78rem;
+        font-weight: 500;
+        color: var(--muted);
+        cursor: pointer;
+        transition: background 0.12s ease, color 0.12s ease;
+      }
+      .segmented-item input:checked + label {
+        background: var(--surface-3);
+        color: var(--ink);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+      }
+      .segmented-item input:focus-visible + label {
+        outline: 2px solid var(--focus);
+        outline-offset: 1px;
+      }
+
+      /* Studio Range Slider */
+      input[type="range"] {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 100%;
+        height: 4px;
+        border-radius: 999px;
+        background: var(--surface-3);
+        outline: none;
+        cursor: pointer;
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--ink);
+        border: 2px solid var(--bg);
+        box-shadow: 0 0 0 1px var(--border-strong);
+        cursor: pointer;
+      }
+      input[type="range"]::-moz-range-thumb {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--ink);
+        border: 2px solid var(--bg);
+        box-shadow: 0 0 0 1px var(--border-strong);
+        cursor: pointer;
+      }
+
+      .field { display: flex; flex-direction: column; gap: 5px; }
+      .field > label { font-size: 0.75rem; color: var(--muted); font-weight: 500; }
+      .form-stack { display: flex; flex-direction: column; gap: 10px; }
+      .form-actions { display: flex; gap: 8px; }
+      .form-actions > button { flex: 1 1 0; }
+
+      .val {
+        font-family: var(--mono);
+        color: var(--ink);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .note-msg {
+        margin: 8px 0 0;
+        font-size: 0.76rem;
+        color: var(--muted);
+        min-height: 1.1em;
+      }
+
+      /* ── Main Workspace & Score Canvas ────────────────────────────────── */
+      .workspace {
+        width: 100%;
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 16px 20px 28px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        flex: 1 0 auto;
+      }
+
+      .omr-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 10px 14px;
+        border-radius: var(--radius);
+        background: rgba(245, 158, 11, 0.1);
+        border: 1px solid rgba(245, 158, 11, 0.35);
+        color: #fde68a;
+        font-size: 0.84rem;
+      }
+      .omr-banner-actions { display: flex; gap: 8px; }
+
+      .sheet-frame {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        overflow: hidden;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      }
+
+      .sheet-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+      .playhead-readout {
         display: flex;
         align-items: baseline;
         gap: 8px;
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+      .playhead-readout .kicker {
+        font-size: 0.7rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--faint);
+      }
+      .playhead-readout #cur {
+        font-family: var(--mono);
+        font-size: 0.98rem;
+        font-weight: 700;
+        color: var(--ink);
+      }
+      .playhead-readout .detail {
+        font-family: var(--mono);
+        font-size: 0.76rem;
+        color: var(--muted);
+      }
+      .sheet-toggles {
+        display: flex;
+        align-items: center;
+        gap: 8px;
         flex-wrap: wrap;
       }
-      .now-playing #cur {
-        font-family: var(--serif);
-        font-size: 1.25rem;
-        color: var(--ink);
-        font-weight: 600;
-      }
-      .now-playing .detail { font-family: var(--mono); font-size: 0.8rem; color: var(--faint); }
 
-      /* ── The tuner — signature instrument readout ─────────────────────── */
-      .tuner {
-        display: grid;
-        grid-template-columns: 1fr;
-        gap: 18px;
-        margin-top: 6px;
-      }
-      @media (min-width: 560px) {
-        .tuner { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
-      }
-      .tuner-side { text-align: center; min-width: 92px; }
-      .tuner-side .cap {
-        font-size: 0.66rem;
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
-        color: var(--muted);
-        font-weight: 700;
-      }
-      .tuner-side .note { font-size: 2.4rem; line-height: 1.05; font-weight: 700; }
-      .tuner-side.detected .note { font-family: var(--mono); color: var(--ink); }
-      .tuner-side.expected .note { font-family: var(--serif); color: var(--brass); }
-      .tuner-side .detail {
-        font-family: var(--mono);
-        font-size: 0.74rem;
-        color: var(--faint);
-        min-height: 1.2em;
+      #score {
+        background: var(--sheet);
+        color: #111827;
+        padding: 20px 24px 24px;
+        min-height: 310px;
+        overflow-x: auto;
+        scrollbar-width: thin;
+        scrollbar-color: #cbd5e1 transparent;
       }
 
-      .gauge-scale {
-        display: flex;
-        justify-content: space-between;
-        font-family: var(--mono);
-        font-size: 0.66rem;
-        color: var(--faint);
-        margin-bottom: 5px;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-      }
-      .gauge-track {
-        position: relative;
-        height: 46px;
-        border-radius: 10px;
-        background: var(--case);
-        border: 1px solid var(--seam);
-        box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
+      /* ── Practice Console Dock ────────────────────────────────────────── */
+      .console {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
         overflow: hidden;
       }
-      /* tick marks every 10¢ */
+
+      .console-bar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 14px 18px;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .ctrl-group {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .ctrl-label {
+        font-size: 0.7rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--faint);
+      }
+
+      #play { min-width: 96px; }
+
+      .slider-inline {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 170px;
+      }
+      .slider-inline label {
+        font-size: 0.76rem;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .slider-inline input[type="range"] { width: 96px; }
+
+      .bar-select {
+        width: 64px;
+        height: 30px;
+        padding: 0 22px 0 8px;
+        font-family: var(--mono);
+        font-size: 0.78rem;
+      }
+      .bar-sep { color: var(--faint); font-size: 0.8rem; }
+
+      .granularity-select {
+        width: auto;
+        min-width: 112px;
+        height: 30px;
+        padding: 0 24px 0 9px;
+        font-size: 0.78rem;
+      }
+
+      /* ── Tuner HUD ────────────────────────────────────────────────────── */
+      .tuner-hud {
+        padding: 16px;
+        background: linear-gradient(180deg, var(--surface) 0%, #101217 100%);
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 16px;
+        align-items: center;
+      }
+      @media (min-width: 860px) {
+        .tuner-hud {
+          grid-template-columns: minmax(0, 1fr) 290px;
+          gap: 20px;
+        }
+      }
+
+      .tuner-meter-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 14px;
+        align-items: center;
+      }
+      @media (min-width: 560px) {
+        .tuner-meter-grid {
+          grid-template-columns: minmax(136px, auto) minmax(0, 1fr) minmax(136px, auto);
+        }
+      }
+
+      .tuner-side {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        padding: 10px 8px;
+        border-radius: 8px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+      }
+      .tuner-side .cap {
+        font-size: 0.64rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        color: var(--faint);
+      }
+      .tuner-side .note {
+        font-family: var(--mono);
+        font-size: 2.05rem;
+        line-height: 1.1;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        margin: 2px 0;
+      }
+      .tuner-side.detected .note { color: var(--ink); }
+      .tuner-side.expected .note { color: var(--focus); }
+      .tuner-side .detail {
+        font-family: var(--mono);
+        font-size: 0.68rem;
+        color: var(--muted);
+        min-height: 1.2em;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .gauge-wrap { display: flex; flex-direction: column; gap: 7px; }
+      .gauge-scale {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-family: var(--mono);
+        font-size: 0.68rem;
+        color: var(--faint);
+      }
+
+      .verdict {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 96px;
+        padding: 2px 9px;
+        border-radius: 999px;
+        font-family: var(--mono);
+        font-size: 0.7rem;
+        font-weight: 600;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--muted);
+      }
+      .verdict.idle { color: var(--muted); }
+      .verdict.miss {
+        color: #fca5a5;
+        background: rgba(239, 68, 68, 0.12);
+        border-color: rgba(239, 68, 68, 0.45);
+      }
+      .verdict.holding {
+        color: #fcd34d;
+        background: rgba(245, 158, 11, 0.14);
+        border-color: rgba(245, 158, 11, 0.45);
+      }
+      .verdict.hit {
+        color: #86efac;
+        background: rgba(34, 197, 94, 0.14);
+        border-color: rgba(34, 197, 94, 0.45);
+      }
+
+      .gauge-track {
+        --tol-pct: 70%;
+        position: relative;
+        height: 40px;
+        border-radius: 8px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.65);
+        overflow: hidden;
+      }
+      /* Tolerance band centered at 50% */
+      .gauge-tol-band {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        width: var(--tol-pct);
+        max-width: 100%;
+        transform: translateX(-50%);
+        background: rgba(34, 197, 94, 0.08);
+        border-left: 1px dashed rgba(34, 197, 94, 0.28);
+        border-right: 1px dashed rgba(34, 197, 94, 0.28);
+        pointer-events: none;
+        transition: width 0.08s linear;
+      }
+      /* Tick marks every 10¢ */
       .gauge-track::before {
         content: "";
         position: absolute;
@@ -337,134 +777,147 @@
         background: repeating-linear-gradient(
           to right,
           transparent 0 calc(10% - 1px),
-          var(--seam) calc(10% - 1px) 10%
+          var(--border) calc(10% - 1px) 10%
         );
-        opacity: 0.6;
+        opacity: 0.7;
       }
       .gauge-center {
         position: absolute;
         left: 50%;
-        top: 6px;
-        bottom: 6px;
+        top: 5px;
+        bottom: 5px;
         width: 2px;
         margin-left: -1px;
-        background: var(--brass);
-        opacity: 0.7;
-        border-radius: 2px;
+        background: var(--border-strong);
       }
       .gauge-needle {
         position: absolute;
         top: 4px;
         bottom: 4px;
         left: 50%;
-        width: 4px;
-        margin-left: -2px;
-        border-radius: 3px;
-        background: var(--ink);
-        box-shadow: 0 0 10px rgba(0, 0, 0, 0.6);
-        opacity: 0.25;
-        transition: left 0.07s linear, background 0.12s ease, opacity 0.12s ease, box-shadow 0.12s ease;
+        width: 3px;
+        margin-left: -1.5px;
+        border-radius: 2px;
+        background: var(--faint);
+        opacity: 0.35;
+        transition: left 0.06s linear, background 0.1s ease, opacity 0.1s ease, box-shadow 0.1s ease;
       }
-      .gauge-needle.live { opacity: 1; background: var(--brass); }
-      .gauge-needle.intune { background: var(--hit); box-shadow: 0 0 14px rgba(108, 194, 74, 0.7); }
+      .gauge-needle.live {
+        opacity: 1;
+        background: var(--ink);
+      }
+      .gauge-needle.intune {
+        background: var(--hit);
+        box-shadow: 0 0 12px rgba(34, 197, 94, 0.75);
+      }
 
       .meter {
-        height: 5px;
-        border-radius: 3px;
-        background: var(--case);
-        border: 1px solid var(--seam);
+        height: 4px;
+        border-radius: 999px;
+        background: var(--bg);
+        border: 1px solid var(--border);
         overflow: hidden;
-        margin-top: 9px;
       }
       .meter > i {
         display: block;
         height: 100%;
         width: 0;
-        background: linear-gradient(to right, var(--brass-deep), var(--brass));
-        transition: width 0.1s linear;
+        background: var(--focus);
+        transition: width 0.08s linear;
       }
 
-      .verdict {
-        text-align: center;
-        font-family: var(--sans);
-        font-size: 0.95rem;
-        font-weight: 700;
-        letter-spacing: 0.02em;
-        padding: 9px;
-        margin-top: 12px;
-        border-radius: 9px;
-        background: var(--case);
-        border: 1px solid var(--seam);
-        min-height: 1.2em;
+      /* Right side of Tuner HUD: mic + toggles + tolerance */
+      .tuner-controls {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
       }
-      .verdict.idle { color: var(--muted); }
-      .verdict.miss { color: var(--miss); border-color: rgba(224, 83, 59, 0.4); }
-      .verdict.holding { color: var(--hold); border-color: rgba(224, 168, 46, 0.4); }
-      .verdict.hit { color: var(--hit); border-color: rgba(108, 194, 74, 0.45); }
+      @media (min-width: 860px) {
+        .tuner-controls {
+          padding-top: 0;
+          padding-left: 18px;
+          border-top: 0;
+          border-left: 1px solid var(--border);
+        }
+      }
+      .tuner-ctrl-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .tuner-ctrl-row #mic { flex: 1 1 auto; }
 
       .status {
+        margin: 0;
+        padding: 8px 16px;
+        border-top: 1px solid var(--border);
+        background: var(--bg);
         font-family: var(--mono);
+        font-size: 0.75rem;
         color: var(--muted);
-        font-size: 0.8rem;
-        margin: 12px 0 0;
         min-height: 1.2em;
       }
 
-      /* ── Account / signed-in chip ─────────────────────────────────────── */
-      .who { display: flex; align-items: center; gap: 8px; }
-      .who b { color: var(--brass); font-weight: 600; }
-
-      /* ── Stats table ──────────────────────────────────────────────────── */
-      .statsH {
-        font-family: var(--sans);
-        font-size: 0.72rem;
-        text-transform: uppercase;
-        letter-spacing: 0.1em;
-        color: var(--muted);
-        margin: 14px 0 6px;
+      /* ── Account / Stats inside Popovers ──────────────────────────────── */
+      .who {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 0.84rem;
       }
-      /* Stats live in the narrow rail; let a wide table scroll inside the panel
-         instead of spilling out of it. */
-      #statsBody { overflow-x: auto; }
-      table.stats { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin: 4px 0 8px; }
-      table.stats th, table.stats td {
+      .who b { color: var(--ink); font-weight: 600; }
+
+      .statsH {
+        font-size: 0.68rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+        margin: 12px 0 6px;
+      }
+      .statsH:first-child { margin-top: 0; }
+      #statsBody { overflow-x: auto; max-height: 360px; }
+      table.stats {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.78rem;
+        margin-bottom: 6px;
+      }
+      table.stats th,
+      table.stats td {
         text-align: left;
         padding: 6px 8px;
-        border-bottom: 1px solid var(--seam);
+        border-bottom: 1px solid var(--border);
         white-space: nowrap;
       }
       table.stats th {
         color: var(--faint);
-        font-weight: 700;
-        text-transform: uppercase;
         font-size: 0.64rem;
+        font-weight: 600;
+        text-transform: uppercase;
         letter-spacing: 0.05em;
       }
       table.stats td { font-variant-numeric: tabular-nums; }
-      /* Piece titles can be long — cap and ellipsize the first column. */
       table.stats td:first-child {
-        max-width: 130px;
+        max-width: 160px;
         overflow: hidden;
         text-overflow: ellipsis;
       }
 
-      /* ── OMR review actions ───────────────────────────────────────────── */
-      #omrReview { margin-top: 12px; }
-
-      .footnote {
-        max-width: 1160px;
-        margin: 0 auto;
-        padding: 0 24px 56px;
-        color: var(--faint);
-        font-size: 0.8rem;
-        line-height: 1.6;
+      @media (max-width: 640px) {
+        .vsep { display: none; }
+        .lib-status { display: none; }
       }
 
-      /* Touch: roomier hit areas on phones/tablets. */
       @media (pointer: coarse) {
-        button { padding: 13px 20px; }
-        input[type="email"], input[type="password"], select { padding: 12px 12px; }
-        input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
+        button { height: 42px; }
+        details.popover > summary { height: 40px; }
+        .pill-toggle label { height: 36px; }
+        .segmented-item label { height: 34px; }
       }
 
       @media (prefers-reduced-motion: reduce) {
@@ -474,243 +927,281 @@
   </head>
 
   <body>
-    <header class="masthead">
-      <div class="brand">
-        <span class="valves" aria-hidden="true"><i></i><i></i><i></i></span>
-        <div>
-          <h1>Trumpet Trainer</h1>
-          <p class="tagline">
-            A practice coach that listens — the playhead won't move on until you
-            land the note in tune.
-          </p>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M4 12h3l2-6 4 12 2-6h5" />
+            </svg>
+          </span>
+          <span>Trumpet Trainer</span>
+        </div>
+
+        <span class="vsep" aria-hidden="true"></span>
+
+        <div class="piece-bar">
+          <label for="library">Score</label>
+          <select id="library"></select>
+          <span id="libStatus" class="lib-status" aria-live="polite"></span>
+        </div>
+
+        <div class="toolbar-actions">
+          <details class="popover" id="addScoreMenu">
+            <summary>
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              <span>Add score</span>
+            </summary>
+            <div class="popover-panel">
+              <div class="popover-section">
+                <h3 class="popover-title">MusicXML Upload</h3>
+                <div class="file-row">
+                  <label class="file-picker">
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <path d="M14 2v6h6" />
+                    </svg>
+                    <span class="file-picker-name" id="uploadName">.musicxml / .xml / .mxl</span>
+                    <input type="file" id="upload" accept=".musicxml,.xml,.mxl" />
+                  </label>
+                  <button id="uploadBtn" class="sm">Upload</button>
+                </div>
+              </div>
+
+              <div class="popover-section" id="omrPanel" hidden>
+                <h3 class="popover-title">Optical Scan (OMR)</h3>
+                <div class="file-row">
+                  <label class="file-picker">
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="3" width="18" height="18" rx="2" />
+                      <circle cx="8.5" cy="8.5" r="1.5" />
+                      <path d="m21 15-5-5L5 21" />
+                    </svg>
+                    <span class="file-picker-name" id="omrFileName">.pdf / .png / .jpg / .tif</span>
+                    <input type="file" id="omrFile" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp" />
+                  </label>
+                  <button id="omrBtn" class="ghost sm">Scan</button>
+                </div>
+                <p id="omrStatus" class="note-msg"></p>
+              </div>
+            </div>
+          </details>
+
+          <details class="popover" id="statsPanel" hidden>
+            <summary>
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 3v18h18" />
+                <path d="M18 17V9M13 17V5M8 17v-3" />
+              </svg>
+              <span>Stats</span>
+            </summary>
+            <div class="popover-panel wide">
+              <div id="statsBody"></div>
+              <p id="statsStatus" class="note-msg"></p>
+            </div>
+          </details>
+
+          <details class="popover" id="accountMenu">
+            <summary>
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+              <span id="accountChip">Sign in</span>
+            </summary>
+            <div class="popover-panel">
+              <div id="authForm" class="form-stack">
+                <div class="field">
+                  <label for="authEmail">Email</label>
+                  <input type="email" id="authEmail" autocomplete="username" placeholder="you@example.com" />
+                </div>
+                <div class="field">
+                  <label for="authPassword">Password</label>
+                  <input type="password" id="authPassword" autocomplete="current-password" placeholder="At least 8 characters" />
+                </div>
+                <div class="form-actions">
+                  <button id="loginBtn" class="sm">Log in</button>
+                  <button id="signupBtn" class="ghost sm">Sign up</button>
+                </div>
+              </div>
+              <div class="who" id="authUser" hidden>
+                <span>Signed in as <b id="authEmailLabel">—</b></span>
+                <button id="logoutBtn" class="ghost sm">Log out</button>
+              </div>
+              <p id="authStatus" class="note-msg"></p>
+            </div>
+          </details>
         </div>
       </div>
-      <div class="staff-rule" aria-hidden="true"></div>
     </header>
 
-    <main class="app">
-      <!-- ── STAGE: the practice surface ─────────────────────────────── -->
-      <section class="stage">
-        <div class="panel sheet-panel">
-          <div id="score">Loading score…</div>
+    <main class="workspace">
+      <div id="omrReview" class="omr-banner" hidden>
+        <span>Unverified OMR preview — verify the notation before saving to your library.</span>
+        <div class="omr-banner-actions">
+          <button id="omrConfirm" class="sm">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 6 9 17l-5-5" />
+            </svg>
+            <span>Confirm &amp; add</span>
+          </button>
+          <button id="omrDiscard" class="ghost sm">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+            <span>Discard</span>
+          </button>
         </div>
+      </div>
 
-        <div class="panel">
-          <h2>Transport</h2>
-          <div class="row transport-row">
-            <button id="play">▶ Play</button>
-            <button id="stop" class="ghost">■ Stop</button>
-            <button id="next" class="ghost">⏭ Next note</button>
-            <span class="toggle">
+      <section class="sheet-frame" aria-label="Sheet music">
+        <div class="sheet-header">
+          <div class="playhead-readout">
+            <span class="kicker">Playhead</span>
+            <b id="cur">—</b>
+            <span id="curDetail" class="detail"></span>
+          </div>
+          <div class="sheet-toggles">
+            <span class="pill-toggle">
               <input type="checkbox" id="follow" checked />
-              <label for="follow">Follow playhead</label>
+              <label for="follow">Follow cursor</label>
             </span>
-            <span class="toggle">
+            <span class="pill-toggle">
               <input type="checkbox" id="noteNames" />
               <label for="noteNames">Note names</label>
             </span>
-            <span class="spacer"></span>
-            <span class="field" style="min-width: 170px">
-              <label for="tempo">Tempo · <b class="val" id="tempoVal">90</b> bpm</label>
-              <input type="range" id="tempo" min="40" max="200" step="1" value="90" />
+          </div>
+        </div>
+        <div id="score">Loading score…</div>
+      </section>
+
+      <section class="console" aria-label="Practice controls and tuner">
+        <div class="console-bar">
+          <div class="ctrl-group">
+            <button id="play">
+              <svg class="ico" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M7 5.5v13l11-6.5-11-6.5Z" />
+              </svg>
+              <span>Play</span>
+            </button>
+            <button id="stop" class="ghost" aria-label="Stop">
+              <svg class="ico" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="6" y="6" width="12" height="12" rx="1.5" />
+              </svg>
+              <span>Stop</span>
+            </button>
+            <button id="next" class="ghost" aria-label="Next note">
+              <svg class="ico" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M5 6v12l9-6-9-6Zm11 0h3v12h-3V6Z" />
+              </svg>
+              <span>Next</span>
+            </button>
+          </div>
+
+          <span class="vsep" aria-hidden="true"></span>
+
+          <div class="slider-inline">
+            <label for="tempo">BPM <b class="val" id="tempoVal">90</b></label>
+            <input type="range" id="tempo" min="40" max="200" step="1" value="90" />
+          </div>
+
+          <span class="vsep" aria-hidden="true"></span>
+
+          <div class="ctrl-group">
+            <span class="ctrl-label">Bars</span>
+            <select id="secStart" class="bar-select" aria-label="From bar"></select>
+            <span class="bar-sep">–</span>
+            <select id="secEnd" class="bar-select" aria-label="To bar"></select>
+            <span class="pill-toggle">
+              <input type="checkbox" id="loop" />
+              <label for="loop">Loop</label>
             </span>
           </div>
-          <p class="now-playing">
-            Playhead <b id="cur">—</b> <span id="curDetail" class="detail"></span>
-          </p>
-          <p class="hint">
-            <b>Follow playhead</b> keeps the cursor in view. Turn it off on a long
-            score if the page jumps while you read or pause.
-          </p>
+
+          <span class="vsep" aria-hidden="true"></span>
+
+          <div class="ctrl-group">
+            <span class="ctrl-label">Gate</span>
+            <div class="segmented" role="radiogroup" aria-label="Gating mode">
+              <span class="segmented-item">
+                <input type="radio" name="gate" id="gateOff" value="off" />
+                <label for="gateOff">Off</label>
+              </span>
+              <span class="segmented-item">
+                <input type="radio" name="gate" id="gateHold" value="hold" checked />
+                <label for="gateHold">Hold</label>
+              </span>
+              <span class="segmented-item">
+                <input type="radio" name="gate" id="gateRewind" value="rewind" />
+                <label for="gateRewind">Rewind</label>
+              </span>
+            </div>
+            <select id="granularity" class="granularity-select" aria-label="Rewind target">
+              <option value="measure" selected>Bar start</option>
+              <option value="phrase" disabled>Phrase</option>
+            </select>
+          </div>
         </div>
 
-        <div class="panel">
-          <h2>Tuner — live, gates the playhead</h2>
-          <div class="row" style="gap: 14px">
-            <button id="mic" class="ghost">Start mic</button>
-            <span class="toggle">
-              <input type="checkbox" id="bb" checked />
-              <label for="bb">Bb transpose</label>
-            </span>
-            <span class="toggle">
-              <input type="checkbox" id="reference" />
-              <label for="reference">Reference tone</label>
-            </span>
-            <span class="spacer"></span>
-            <span class="field" style="min-width: 160px">
-              <label for="tol">Tolerance · <b class="val" id="tolVal">35</b>¢</label>
-              <input type="range" id="tol" min="5" max="100" step="1" value="35" />
-            </span>
-          </div>
-
-          <div class="tuner">
+        <div class="tuner-hud">
+          <div class="tuner-meter-grid">
             <div class="tuner-side detected">
               <div class="cap">Detected</div>
               <div class="note" id="detNote">—</div>
               <div class="detail" id="detDetail">no signal</div>
             </div>
-            <div class="gauge">
+
+            <div class="gauge-wrap">
               <div class="gauge-scale">
-                <span>−50¢</span><span>in tune</span><span>+50¢</span>
+                <span>−50¢</span>
+                <span id="verdict" class="verdict idle">—</span>
+                <span>+50¢</span>
               </div>
-              <div class="gauge-track">
+              <div class="gauge-track" id="gaugeTrack">
+                <div class="gauge-tol-band" id="tolBand"></div>
                 <div class="gauge-center"></div>
                 <i class="gauge-needle" id="needle"></i>
               </div>
               <div class="meter"><i id="clarity"></i></div>
-              <div id="verdict" class="verdict idle">—</div>
             </div>
+
             <div class="tuner-side expected">
-              <div class="cap">Expected</div>
+              <div class="cap">Sounding</div>
               <div class="note" id="expNote">—</div>
               <div class="detail" id="expDetail">written —</div>
             </div>
           </div>
 
-          <p id="status" class="status">
-            <b>Play</b> arms the mic for you, or press <b>Start mic</b> first. Needs
-            <code>http://localhost</code> (<code>npm run dev</code>), not a
-            <code>file://</code> URL.
-          </p>
+          <div class="tuner-controls">
+            <div class="tuner-ctrl-row">
+              <button id="mic" class="ghost">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="2" width="6" height="12" rx="3" />
+                  <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3" />
+                </svg>
+                <span>Start mic</span>
+              </button>
+              <span class="pill-toggle">
+                <input type="checkbox" id="bb" checked />
+                <label for="bb">B♭</label>
+              </span>
+              <span class="pill-toggle">
+                <input type="checkbox" id="reference" />
+                <label for="reference">Ref tone</label>
+              </span>
+            </div>
+            <div class="slider-inline">
+              <label for="tol">Tolerance ±<b class="val" id="tolVal">35</b>¢</label>
+              <input type="range" id="tol" min="5" max="100" step="1" value="35" />
+            </div>
+          </div>
         </div>
+
+        <p id="status" class="status">Ready — press Play or Start mic.</p>
       </section>
-
-      <!-- ── RAIL: setup & account ───────────────────────────────────── -->
-      <aside class="rail">
-        <div class="panel">
-          <h2>Account</h2>
-          <div class="row" id="authForm">
-            <span class="field" style="flex: 1 1 150px">
-              <label for="authEmail">Email</label>
-              <input type="email" id="authEmail" autocomplete="username" placeholder="you@example.com" />
-            </span>
-            <span class="field" style="flex: 1 1 150px">
-              <label for="authPassword">Password</label>
-              <input type="password" id="authPassword" autocomplete="current-password" placeholder="at least 8 characters" />
-            </span>
-            <button id="loginBtn">Log in</button>
-            <button id="signupBtn" class="ghost">Sign up</button>
-          </div>
-          <div class="row who" id="authUser" hidden>
-            <span>Signed in as <b id="authEmailLabel">—</b></span>
-            <span class="spacer"></span>
-            <button id="logoutBtn" class="ghost">Log out</button>
-          </div>
-          <p id="authStatus" class="hint">
-            Accounts are optional — you can practise without one. Sign in to keep
-            uploads and saved stats tied to your account.
-          </p>
-        </div>
-
-        <div class="panel">
-          <h2>Library</h2>
-          <div class="field" style="margin-bottom: 14px">
-            <label for="library">Piece</label>
-            <select id="library"></select>
-          </div>
-          <div class="field">
-            <label for="upload">Add your own — .musicxml / .xml / .mxl</label>
-            <input type="file" id="upload" accept=".musicxml,.xml,.mxl" />
-          </div>
-          <div class="row" style="margin-top: 12px">
-            <button id="uploadBtn" class="ghost">Upload</button>
-          </div>
-          <p id="libStatus" class="hint">
-            Pick a piece to load it. Uploads are validated on the backend before
-            they appear — unreadable files are rejected.
-          </p>
-        </div>
-
-        <div class="panel" id="omrPanel" hidden>
-          <h2>Scan a score</h2>
-          <div class="field">
-            <label for="omrFile">PDF or photo — .pdf / .png / .jpg / .tif</label>
-            <input type="file" id="omrFile" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp" />
-          </div>
-          <div class="row" style="margin-top: 12px">
-            <button id="omrBtn" class="ghost">Scan</button>
-          </div>
-          <p id="omrStatus" class="hint">
-            Optical music recognition turns sheet music into notation. Results are
-            <b>unverified</b> — preview and confirm before practising. Clean
-            engraved scores work best; handwritten or low-res scans may fail.
-          </p>
-          <div id="omrReview" class="row" hidden>
-            <button id="omrConfirm">✓ Confirm &amp; add</button>
-            <button id="omrDiscard" class="ghost">✕ Discard</button>
-          </div>
-        </div>
-
-        <div class="panel">
-          <h2>Section &amp; loop</h2>
-          <div class="row">
-            <span class="field" style="flex: 1 1 90px">
-              <label for="secStart">From bar</label>
-              <select id="secStart"></select>
-            </span>
-            <span class="field" style="flex: 1 1 90px">
-              <label for="secEnd">To bar</label>
-              <select id="secEnd"></select>
-            </span>
-            <span class="toggle" style="margin-top: 18px">
-              <input type="checkbox" id="loop" />
-              <label for="loop">Loop</label>
-            </span>
-          </div>
-          <p class="hint">
-            Bound the playhead to a stretch of bars — gating, rewind and the
-            reference tone all stay inside it. With <b>Loop</b> on, the last bar
-            jumps back to the first instead of stopping.
-          </p>
-        </div>
-
-        <div class="panel">
-          <h2>Gating</h2>
-          <div class="row">
-            <span class="toggle">
-              <input type="radio" name="gate" id="gateOff" value="off" />
-              <label for="gateOff">Off</label>
-            </span>
-            <span class="toggle">
-              <input type="radio" name="gate" id="gateHold" value="hold" checked />
-              <label for="gateHold">Hold</label>
-            </span>
-            <span class="toggle">
-              <input type="radio" name="gate" id="gateRewind" value="rewind" />
-              <label for="gateRewind">Rewind</label>
-            </span>
-          </div>
-          <div class="field" style="margin-top: 14px; max-width: 200px">
-            <label for="granularity">Rewind to</label>
-            <select id="granularity">
-              <option value="measure" selected>Bar start</option>
-              <option value="phrase" disabled>Phrase (needs marks)</option>
-            </select>
-          </div>
-          <p class="hint">
-            <b>Hold</b> waits on each note until you play it in tune.
-            <b>Rewind</b> sends a sustained wrong note back to the bar start.
-            <b>Off</b> just advances at tempo. Gating needs the mic, so
-            <b>Play</b> starts it.
-          </p>
-        </div>
-
-        <div class="panel" id="statsPanel" hidden>
-          <h2>Practice stats</h2>
-          <div id="statsBody"></div>
-          <p id="statsStatus" class="hint"></p>
-        </div>
-      </aside>
     </main>
-
-    <p class="footnote">
-      With gating on, the playhead is self-paced — it advances when you play the
-      note, not on the tempo clock (tempo still paces rests). With <b>Bb</b> on
-      (default), the expected <i>sounding</i> pitch is a major second below the
-      written note. <b>Reference tone</b> sounds the target as the playhead
-      arrives; matching is muted while it plays so it can't gate itself. Raw mic
-      audio never leaves your device.
-    </p>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -30,7 +30,7 @@ function spellNoteName(step: string, alter: number): string | null {
 const SVG_NS = "http://www.w3.org/2000/svg";
 /** Note-letter overlay tuning (in SVG user units; scaled per-note off the
  *  notehead box, so these are multipliers / fallbacks). */
-const LABEL_COLOR = "#6f6353"; // muted sepia — secondary to the black engraving
+const LABEL_COLOR = "#52525b"; // neutral slate — secondary to the black engraving
 const LABEL_SIZE_FACTOR = 1.15; // font size relative to notehead height
 const LABEL_GAP_FACTOR = 0.9; // gap below the note column, relative to font size
 
@@ -59,6 +59,10 @@ export class Renderer {
       autoResize: true,
       backend: "svg",
       drawTitle: true,
+      drawSubtitle: false,
+      drawComposer: false,
+      drawLyricist: false,
+      drawCredits: false,
       // The MusicXML part name (e.g. "Melody") is drawn to the left of the first
       // system and cramps the first line on narrow/phone widths — and it's
       // redundant with the piece title shown in the UI. Drop it (and the
@@ -264,7 +268,7 @@ export class Renderer {
         text.setAttribute("text-anchor", "middle");
         text.setAttribute("fill", LABEL_COLOR);
         text.setAttribute("font-size", String(fs));
-        text.setAttribute("font-family", "Hanken Grotesk, system-ui, sans-serif");
+        text.setAttribute("font-family", "JetBrains Mono, ui-monospace, monospace");
         text.textContent = it.label;
         it.svg.appendChild(text);
         this.labelNodes.push(text);

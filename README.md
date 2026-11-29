@@ -11,7 +11,7 @@ happens on-device; raw mic audio never leaves the browser.
 
 ![Trumpet Trainer — practice view](docs/screenshot-app.png)
 
-<p align="center"><em>The brass cents-tuner readout: detected note, expected note, and a ±50¢ needle that locks green on a sustained correct pitch.</em></p>
+<p align="center"><em>The live studio cents-tuner HUD: detected pitch, sounding target, and a ±50¢ gauge with a dynamic tolerance window that locks green on a sustained correct pitch.</em></p>
 
 ---
 
